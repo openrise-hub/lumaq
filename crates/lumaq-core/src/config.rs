@@ -99,6 +99,7 @@ pub enum HardwareEncoderMode {
     QuickSync,
     Amf,
     Vaapi,
+    VideoToolbox,
     SoftwareCpu,
 }
 

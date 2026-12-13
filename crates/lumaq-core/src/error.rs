@@ -1,12 +1,17 @@
 use std::io;
+use std::path::PathBuf;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum CoreError {
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
+    #[error("invalid configuration for '{field}': {reason}")]
+    InvalidConfig { field: &'static str, reason: String },
     #[error("invalid state transition from {from}: {reason}")]
     InvalidStateTransition { from: String, reason: String },
+    #[error("unable to determine available disk space for {path}")]
+    DiskSpaceUnavailable { path: PathBuf },
     #[error("insufficient disk space: available {available_mb} MB, required {required_mb} MB")]
     InsufficientDiskSpace { available_mb: u64, required_mb: u64 },
 }

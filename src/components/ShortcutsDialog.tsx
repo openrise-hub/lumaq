@@ -68,9 +68,12 @@ export function ShortcutsDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger className="inline-flex items-center gap-1.5 text-xs">
+      <DialogTrigger
+        aria-label="Shortcuts & Encoders"
+        className="!h-8 !px-2.5 inline-flex items-center gap-1.5 text-xs"
+      >
         <KeyboardIcon className="w-3.5 h-3.5" aria-hidden="true" />
-        Shortcuts & Encoders
+        <span className="hidden sm:inline">Shortcuts</span>
       </DialogTrigger>
       <DialogBackdrop />
       <DialogContent>

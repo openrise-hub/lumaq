@@ -53,42 +53,33 @@ export function AudioMixerPanel({
   const sysPercent = audio.systemAudioEnabled ? dbToMeterPercent(systemDb) : 0;
 
   return (
-    <section className="studio-card p-5 flex flex-col gap-5">
-      <div>
-        <h2 className="text-sm font-semibold tracking-tight">Audio Mixer</h2>
-        <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-          Synchronize microphone and system loopback channels into your output.
-        </p>
-      </div>
+    <section className="studio-divider p-4 flex flex-col gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-3">
+        <div className="md:col-span-3 flex items-center justify-between md:justify-start gap-2.5">
+          <Field className="!flex-row items-center gap-2">
+            <FieldLabel className="sr-only">Enable microphone</FieldLabel>
+            <Switch
+              checked={audio.micEnabled}
+              disabled={disabled}
+              onCheckedChange={(checked) =>
+                onAudioChange({ ...audio, micEnabled: checked })
+              }
+            >
+              <SwitchThumb />
+            </Switch>
+          </Field>
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+            <MicIcon
+              className="w-3.5 h-3.5 text-[var(--text-secondary)]"
+              aria-hidden="true"
+            />
+            Microphone
+          </span>
+        </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="studio-subcard p-4 flex flex-col gap-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <MicIcon
-                className="w-4 h-4 text-[var(--text-secondary)]"
-                aria-hidden="true"
-              />
-              <span className="text-sm font-medium">Microphone</span>
-            </div>
-            <Field className="!flex-row items-center gap-2">
-              <FieldLabel className="sr-only">Enable microphone</FieldLabel>
-              <Switch
-                checked={audio.micEnabled}
-                disabled={disabled}
-                onCheckedChange={(checked) =>
-                  onAudioChange({ ...audio, micEnabled: checked })
-                }
-              >
-                <SwitchThumb />
-              </Switch>
-            </Field>
-          </div>
-
+        <div className="md:col-span-4">
           <Field>
-            <FieldLabel className="text-xs font-medium text-[var(--text-secondary)]">
-              Microphone device
-            </FieldLabel>
+            <FieldLabel className="sr-only">Microphone device</FieldLabel>
             <Select
               disabled={disabled || !audio.micEnabled}
               placeholder="Default microphone"
@@ -113,99 +104,73 @@ export function AudioMixerPanel({
               </SelectContent>
             </Select>
           </Field>
+        </div>
 
-          <Field>
-            <div className="flex items-center justify-between text-xs">
-              <FieldLabel className="font-medium text-[var(--text-secondary)]">
-                Microphone gain
-              </FieldLabel>
-              <span className="tabular-nums text-[var(--text-secondary)]">
-                {Math.round(audio.micVolume * 100)}%
-              </span>
-            </div>
-            <Slider
-              value={Math.round(audio.micVolume * 100)}
-              min={0}
-              max={200}
-              step={5}
-              disabled={disabled || !audio.micEnabled}
-              onValueChange={(val) => {
-                const numeric = Array.isArray(val) ? (val[0] ?? 100) : val;
-                onAudioChange({ ...audio, micVolume: numeric / 100 });
-              }}
-            >
-              <SliderControl>
-                <SliderTrack>
-                  <SliderIndicator />
-                  <SliderThumb aria-label="Microphone gain" />
-                </SliderTrack>
-              </SliderControl>
-            </Slider>
-          </Field>
+        <div className="md:col-span-3 flex items-center gap-2">
+          <Slider
+            value={Math.round(audio.micVolume * 100)}
+            min={0}
+            max={200}
+            step={5}
+            disabled={disabled || !audio.micEnabled}
+            onValueChange={(val) => {
+              const numeric = Array.isArray(val) ? (val[0] ?? 100) : val;
+              onAudioChange({ ...audio, micVolume: numeric / 100 });
+            }}
+          >
+            <SliderControl>
+              <SliderTrack>
+                <SliderIndicator />
+                <SliderThumb aria-label="Microphone gain" />
+              </SliderTrack>
+            </SliderControl>
+          </Slider>
+          <span className="text-[11px] tabular-nums text-[var(--text-secondary)] w-9 text-right shrink-0">
+            {Math.round(audio.micVolume * 100)}%
+          </span>
+        </div>
 
+        <div className="md:col-span-2">
           <Meter value={micPercent} min={0} max={100}>
-            <div className="flex items-center justify-between text-xs mb-1">
-              <MeterLabel className="text-[var(--text-secondary)]">
-                Microphone level
-              </MeterLabel>
-              <span className="tabular-nums text-[var(--text-secondary)]">
+            <MeterLabel className="sr-only">Microphone level</MeterLabel>
+            <div className="flex items-center gap-2">
+              <MeterTrack className="flex-1">
+                <MeterIndicator />
+              </MeterTrack>
+              <span className="text-[10px] tabular-nums text-[var(--text-secondary)] w-9 text-right shrink-0">
                 {formatDb(audio.micEnabled ? micDb : -60)}
               </span>
             </div>
-            <MeterTrack>
-              <MeterIndicator />
-            </MeterTrack>
           </Meter>
         </div>
+      </div>
 
-        <div className="studio-subcard p-4 flex flex-col gap-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Volume2Icon
-                className="w-4 h-4 text-[var(--text-secondary)]"
-                aria-hidden="true"
-              />
-              <span className="text-sm font-medium">System Audio</span>
-            </div>
-            <Field className="!flex-row items-center gap-2">
-              <FieldLabel className="sr-only">Enable system audio</FieldLabel>
-              <Switch
-                checked={audio.systemAudioEnabled}
-                disabled={disabled || !systemCapability.supported}
-                onCheckedChange={(checked) =>
-                  onAudioChange({ ...audio, systemAudioEnabled: checked })
-                }
-              >
-                <SwitchThumb />
-              </Switch>
-            </Field>
-          </div>
-
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="text-[var(--text-secondary)]">
-              {systemCapability.backend}
-            </span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                systemCapability.supported
-                  ? "bg-emerald-500/15 text-[var(--accent-ready)]"
-                  : "bg-amber-500/15 text-[var(--accent-warn)]"
-              }`}
+      <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-3">
+        <div className="md:col-span-3 flex items-center justify-between md:justify-start gap-2.5">
+          <Field className="!flex-row items-center gap-2">
+            <FieldLabel className="sr-only">Enable system audio</FieldLabel>
+            <Switch
+              checked={audio.systemAudioEnabled}
+              disabled={disabled || !systemCapability.supported}
+              onCheckedChange={(checked) =>
+                onAudioChange({ ...audio, systemAudioEnabled: checked })
+              }
             >
-              {systemCapability.supported ? "Loopback Ready" : "Setup Needed"}
-            </span>
-          </div>
+              <SwitchThumb />
+            </Switch>
+          </Field>
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+            <Volume2Icon
+              className="w-3.5 h-3.5 text-[var(--text-secondary)]"
+              aria-hidden="true"
+            />
+            System Audio
+          </span>
+        </div>
 
-          {!systemCapability.supported && systemCapability.reason && (
-            <p className="text-xs text-[var(--accent-warn)]">
-              {systemCapability.reason}
-            </p>
-          )}
-
+        <div className="md:col-span-4">
           <Field>
-            <FieldLabel className="text-xs font-medium text-[var(--text-secondary)]">
-              System audio device
-            </FieldLabel>
+            <FieldLabel className="sr-only">System audio device</FieldLabel>
             <Select
               disabled={
                 disabled ||
@@ -234,51 +199,52 @@ export function AudioMixerPanel({
               </SelectContent>
             </Select>
           </Field>
+        </div>
 
-          <Field>
-            <div className="flex items-center justify-between text-xs">
-              <FieldLabel className="font-medium text-[var(--text-secondary)]">
-                System audio gain
-              </FieldLabel>
-              <span className="tabular-nums text-[var(--text-secondary)]">
-                {Math.round(audio.systemVolume * 100)}%
-              </span>
-            </div>
-            <Slider
-              value={Math.round(audio.systemVolume * 100)}
-              min={0}
-              max={200}
-              step={5}
-              disabled={disabled || !audio.systemAudioEnabled}
-              onValueChange={(val) => {
-                const numeric = Array.isArray(val) ? (val[0] ?? 100) : val;
-                onAudioChange({ ...audio, systemVolume: numeric / 100 });
-              }}
-            >
-              <SliderControl>
-                <SliderTrack>
-                  <SliderIndicator />
-                  <SliderThumb aria-label="System audio gain" />
-                </SliderTrack>
-              </SliderControl>
-            </Slider>
-          </Field>
+        <div className="md:col-span-3 flex items-center gap-2">
+          <Slider
+            value={Math.round(audio.systemVolume * 100)}
+            min={0}
+            max={200}
+            step={5}
+            disabled={disabled || !audio.systemAudioEnabled}
+            onValueChange={(val) => {
+              const numeric = Array.isArray(val) ? (val[0] ?? 100) : val;
+              onAudioChange({ ...audio, systemVolume: numeric / 100 });
+            }}
+          >
+            <SliderControl>
+              <SliderTrack>
+                <SliderIndicator />
+                <SliderThumb aria-label="System audio gain" />
+              </SliderTrack>
+            </SliderControl>
+          </Slider>
+          <span className="text-[11px] tabular-nums text-[var(--text-secondary)] w-9 text-right shrink-0">
+            {Math.round(audio.systemVolume * 100)}%
+          </span>
+        </div>
 
+        <div className="md:col-span-2">
           <Meter value={sysPercent} min={0} max={100}>
-            <div className="flex items-center justify-between text-xs mb-1">
-              <MeterLabel className="text-[var(--text-secondary)]">
-                System audio level
-              </MeterLabel>
-              <span className="tabular-nums text-[var(--text-secondary)]">
+            <MeterLabel className="sr-only">System audio level</MeterLabel>
+            <div className="flex items-center gap-2">
+              <MeterTrack className="flex-1">
+                <MeterIndicator />
+              </MeterTrack>
+              <span className="text-[10px] tabular-nums text-[var(--text-secondary)] w-9 text-right shrink-0">
                 {formatDb(audio.systemAudioEnabled ? systemDb : -60)}
               </span>
             </div>
-            <MeterTrack>
-              <MeterIndicator />
-            </MeterTrack>
           </Meter>
         </div>
       </div>
+
+      {!systemCapability.supported && systemCapability.reason && (
+        <p className="text-[11px] text-[var(--accent-warn)]">
+          {systemCapability.reason}
+        </p>
+      )}
     </section>
   );
 }

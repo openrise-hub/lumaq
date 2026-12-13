@@ -27,6 +27,7 @@ import {
 } from "@ui-sdk/react/number-input";
 import {
   FilmIcon,
+  FolderOpenIcon,
   MinusIcon,
   PlusIcon,
   RefreshCwIcon,
@@ -43,6 +44,7 @@ interface LibraryPanelProps {
   ffmpegInstalled: boolean;
   resolveMediaUrl: (path: string) => string | null;
   onRefresh: () => void;
+  onRevealInFolder: (filePath?: string) => void;
   onTrim: (
     inputPath: string,
     startSeconds: number,
@@ -56,6 +58,7 @@ export function LibraryPanel({
   ffmpegInstalled,
   resolveMediaUrl,
   onRefresh,
+  onRevealInFolder,
   onTrim,
   onDelete,
 }: LibraryPanelProps) {
@@ -86,62 +89,61 @@ export function LibraryPanel({
   };
 
   return (
-    <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <div className="lg:col-span-5 studio-card p-5 flex flex-col gap-4">
+    <section className="studio-card overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[460px]">
+      <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-[var(--surface-border)] p-3.5 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold tracking-tight">
-              Saved Recordings
-            </h2>
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              {recordings.length} {recordings.length === 1 ? "clip" : "clips"} in
-              output directory
-            </p>
+          <span className="text-xs font-medium text-[var(--text-secondary)]">
+            {recordings.length} {recordings.length === 1 ? "clip" : "clips"} in
+            output directory
+          </span>
+          <div className="flex items-center gap-1">
+            <Button
+              onClick={() => onRevealInFolder()}
+              aria-label="Open recordings folder"
+              className="!h-7 !w-7 !p-0 inline-flex items-center justify-center"
+            >
+              <FolderOpenIcon className="w-3.5 h-3.5" aria-hidden="true" />
+            </Button>
+            <Button
+              onClick={onRefresh}
+              aria-label="Refresh recordings library"
+              className="!h-7 !w-7 !p-0 inline-flex items-center justify-center"
+            >
+              <RefreshCwIcon className="w-3.5 h-3.5" aria-hidden="true" />
+            </Button>
           </div>
-          <Button
-            onClick={onRefresh}
-            aria-label="Refresh recordings library"
-            className="inline-flex items-center"
-          >
-            <RefreshCwIcon className="w-3.5 h-3.5" aria-hidden="true" />
-          </Button>
         </div>
 
         {recordings.length === 0 ? (
-          <div className="studio-subcard p-8 text-center flex flex-col items-center gap-2">
-            <FilmIcon
-              className="w-7 h-7 text-[var(--text-secondary)]"
-              aria-hidden="true"
-            />
-            <p className="text-sm font-medium">No recordings yet</p>
-            <p className="text-xs text-[var(--text-secondary)] max-w-xs">
-              Start a capture from the Capture Studio tab and completed clips
-              will appear here for playback and trimming.
+          <div className="flex-1 flex flex-col items-center justify-center text-center gap-1.5 py-8 text-[var(--text-secondary)]">
+            <FilmIcon className="w-6 h-6" aria-hidden="true" />
+            <p className="text-xs font-medium text-[var(--text-primary)]">
+              No recordings yet
             </p>
           </div>
         ) : (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5">
             {recordings.map((item) => {
               const active = selected?.path === item.path;
               return (
                 <Button
                   key={item.path}
                   onClick={() => setSelectedPath(item.path)}
-                  className={`!h-auto p-3 rounded-lg text-left flex flex-col items-start gap-1 border ${
+                  className={`!h-auto px-2.5 py-2 rounded-md text-left flex flex-col items-start gap-1 border ${
                     active
                       ? "!border-[var(--ui-primary)] !bg-[var(--surface-elevated)]"
-                      : "!border-[var(--surface-border)] !bg-transparent"
+                      : "!border-transparent !bg-transparent hover:!bg-[var(--surface-elevated)]/60"
                   }`}
                 >
                   <div className="w-full flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold truncate">
+                    <span className="text-xs font-medium truncate">
                       {item.name}
                     </span>
                     <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--ui-muted)] text-[var(--text-secondary)]">
                       {item.format}
                     </span>
                   </div>
-                  <div className="w-full flex items-center justify-between text-xs text-[var(--text-secondary)] tabular-nums">
+                  <div className="w-full flex items-center justify-between text-[11px] text-[var(--text-secondary)] tabular-nums">
                     <span>{formatBytes(item.sizeBytes)}</span>
                     <span>{formatTimestamp(item.modifiedMs)}</span>
                   </div>
@@ -152,26 +154,34 @@ export function LibraryPanel({
         )}
       </div>
 
-      <div className="lg:col-span-7 studio-card p-5 flex flex-col gap-4">
+      <div className="lg:col-span-8 p-4 flex flex-col gap-3">
         {selected ? (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <h2 className="text-sm font-semibold truncate">
+                <h2 className="text-xs font-semibold truncate">
                   {selected.name}
                 </h2>
-                <p className="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5">
+                <p className="text-[11px] text-[var(--text-secondary)] tabular-nums mt-0.5">
                   {selected.format.toUpperCase()} |{" "}
                   {formatBytes(selected.sizeBytes)} |{" "}
                   {formatTimestamp(selected.modifiedMs)}
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  onClick={() => onRevealInFolder(selected.path)}
+                  className="!h-7 !px-2.5 inline-flex items-center gap-1.5 text-xs"
+                >
+                  <FolderOpenIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                  Reveal in folder
+                </Button>
+
                 <Dialog open={trimOpen} onOpenChange={setTrimOpen}>
                   <DialogTrigger
                     disabled={!ffmpegInstalled || selected.format === "gif"}
-                    className="inline-flex items-center gap-1.5 text-xs"
+                    className="!h-7 !px-2.5 inline-flex items-center gap-1.5 text-xs"
                   >
                     <ScissorsIcon className="w-3.5 h-3.5" aria-hidden="true" />
                     Trim clip
@@ -184,8 +194,7 @@ export function LibraryPanel({
                           Trim & Export Clip
                         </DialogTitle>
                         <DialogDescription className="text-xs text-[var(--text-secondary)] mt-1">
-                          Lossless FFmpeg stream-copy export saved alongside the
-                          original recording.
+                          Lossless FFmpeg stream-copy saved next to the original.
                         </DialogDescription>
                       </div>
                       <DialogClose aria-label="Close trim dialog">
@@ -256,10 +265,8 @@ export function LibraryPanel({
                   </DialogContent>
                 </Dialog>
 
-                <AlertDialog
-                  onOpenChange={() => {}}
-                >
-                  <AlertDialogTrigger className="inline-flex items-center gap-1.5 text-xs !text-[var(--accent-record)]">
+                <AlertDialog onOpenChange={() => {}}>
+                  <AlertDialogTrigger className="!h-7 !px-2.5 inline-flex items-center gap-1.5 text-xs !text-[var(--accent-record)]">
                     <Trash2Icon className="w-3.5 h-3.5" aria-hidden="true" />
                     Delete clip
                   </AlertDialogTrigger>
@@ -269,8 +276,7 @@ export function LibraryPanel({
                       Delete {selected.name}?
                     </AlertDialogTitle>
                     <AlertDialogDescription className="text-xs text-[var(--text-secondary)] mt-1.5">
-                      This permanently removes the recording file from your
-                      output directory.
+                      This permanently removes the file from disk.
                     </AlertDialogDescription>
                     <div className="flex justify-end gap-2 mt-5">
                       <AlertDialogClose>Keep file</AlertDialogClose>
@@ -289,7 +295,7 @@ export function LibraryPanel({
               </div>
             </div>
 
-            <div className="studio-subcard aspect-video w-full flex items-center justify-center overflow-hidden bg-black/80">
+            <div className="flex-1 rounded-lg border border-[var(--surface-border)] aspect-video w-full flex items-center justify-center overflow-hidden bg-[#08090c]">
               {mediaUrl ? (
                 selected.format === "gif" ? (
                   <img
@@ -306,27 +312,24 @@ export function LibraryPanel({
                   />
                 )
               ) : (
-                <div className="text-center p-6 flex flex-col items-center gap-2 text-[var(--text-secondary)]">
-                  <FilmIcon className="w-8 h-8" aria-hidden="true" />
-                  <p className="text-xs font-medium text-[var(--text-primary)]">
+                <div className="text-center p-6 flex flex-col items-center gap-1.5 text-[var(--text-secondary)]">
+                  <FilmIcon className="w-7 h-7" aria-hidden="true" />
+                  <p className="text-xs font-medium text-white">
                     {selected.name}
                   </p>
-                  <p className="text-xs max-w-sm">
-                    Desktop asset playback streams directly from local disk in
-                    the Tauri app. Path: {selected.path}
+                  <p className="text-[11px] max-w-xs">
+                    Local video playback streams natively in the Lumaq desktop
+                    app.
                   </p>
                 </div>
               )}
             </div>
           </>
         ) : (
-          <div className="flex-1 min-h-64 flex flex-col items-center justify-center text-center gap-2 text-[var(--text-secondary)]">
-            <FilmIcon className="w-8 h-8" aria-hidden="true" />
-            <p className="text-sm font-medium text-[var(--text-primary)]">
-              Select a recording to preview
-            </p>
-            <p className="text-xs">
-              Playback, lossless FFmpeg trimming, and file actions appear here.
+          <div className="flex-1 flex flex-col items-center justify-center text-center gap-1.5 text-[var(--text-secondary)]">
+            <FilmIcon className="w-7 h-7" aria-hidden="true" />
+            <p className="text-xs font-medium text-[var(--text-primary)]">
+              Select a recording
             </p>
           </div>
         )}

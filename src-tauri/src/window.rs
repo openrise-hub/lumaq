@@ -8,10 +8,10 @@ const AREA_OVERLAY_LABEL: &str = "area-selector";
 const MAIN_WINDOW_LABEL: &str = "main";
 const COMPACT_WIDTH: f64 = 460.0;
 const COMPACT_HEIGHT: f64 = 84.0;
-const STUDIO_MIN_WIDTH: f64 = 960.0;
-const STUDIO_MIN_HEIGHT: f64 = 680.0;
-const STUDIO_WIDTH: f64 = 1240.0;
-const STUDIO_HEIGHT: f64 = 820.0;
+const STUDIO_MIN_WIDTH: f64 = 760.0;
+const STUDIO_MIN_HEIGHT: f64 = 560.0;
+const STUDIO_WIDTH: f64 = 900.0;
+const STUDIO_HEIGHT: f64 = 660.0;
 
 pub fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {

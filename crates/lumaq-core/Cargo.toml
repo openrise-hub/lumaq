@@ -5,15 +5,15 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 serde.workspace = true
-serde_json.workspace = true
 thiserror.workspace = true
-anyhow.workspace = true
 tracing.workspace = true
 chrono.workspace = true
-tokio.workspace = true
 crossbeam-channel.workspace = true
 parking_lot.workspace = true
-sysinfo = "0.33"
-directories = "6.0"
+sysinfo.workspace = true
+directories.workspace = true

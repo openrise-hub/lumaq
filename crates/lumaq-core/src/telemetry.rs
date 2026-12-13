@@ -14,7 +14,8 @@ pub struct RecordingStats {
 }
 
 impl RecordingStats {
-    pub fn new() -> Self {
+    #[must_use]
+    pub const fn new() -> Self {
         Self {
             elapsed_seconds: 0.0,
             frames_captured: 0,

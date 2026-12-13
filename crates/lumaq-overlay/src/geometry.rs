@@ -16,21 +16,23 @@ pub struct Rect {
 }
 
 impl Rect {
-    pub fn from_points(p1: Point, p2: Point) -> Self {
-        let x = p1.x.min(p2.x);
-        let y = p1.y.min(p2.y);
-        let width = (p1.x - p2.x).unsigned_abs();
-        let height = (p1.y - p2.y).unsigned_abs();
+    #[must_use]
+    pub const fn from_points(p1: Point, p2: Point) -> Self {
+        let x = if p1.x < p2.x { p1.x } else { p2.x };
+        let y = if p1.y < p2.y { p1.y } else { p2.y };
+        let width = p1.x.abs_diff(p2.x);
+        let height = p1.y.abs_diff(p2.y);
 
         Self {
             x,
             y,
-            width: width.max(1),
-            height: height.max(1),
+            width: if width == 0 { 1 } else { width },
+            height: if height == 0 { 1 } else { height },
         }
     }
 
-    pub fn to_area_region(&self) -> AreaRegion {
+    #[must_use]
+    pub const fn to_area_region(&self) -> AreaRegion {
         AreaRegion {
             x: self.x,
             y: self.y,
@@ -39,11 +41,16 @@ impl Rect {
         }
     }
 
+    #[must_use]
     pub fn clamp_to_bounds(&self, max_width: u32, max_height: u32) -> Self {
-        let x = self.x.clamp(0, max_width.saturating_sub(1) as i32);
-        let y = self.y.clamp(0, max_height.saturating_sub(1) as i32);
-        let width = self.width.min(max_width.saturating_sub(x as u32));
-        let height = self.height.min(max_height.saturating_sub(y as u32));
+        let max_x = i32::try_from(max_width.saturating_sub(1)).unwrap_or(i32::MAX);
+        let max_y = i32::try_from(max_height.saturating_sub(1)).unwrap_or(i32::MAX);
+        let x = self.x.clamp(0, max_x);
+        let y = self.y.clamp(0, max_y);
+        let x_u32 = u32::try_from(x).unwrap_or(0);
+        let y_u32 = u32::try_from(y).unwrap_or(0);
+        let width = self.width.min(max_width.saturating_sub(x_u32));
+        let height = self.height.min(max_height.saturating_sub(y_u32));
 
         Self {
             x,

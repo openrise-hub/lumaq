@@ -1,8 +1,8 @@
 use crate::config::AppConfig;
+use crate::error::{CoreError, CoreResult};
 use crate::events::CoreEvent;
 use crate::state::RecordingState;
 use crate::telemetry::RecordingStats;
-use anyhow::{bail, Result};
 use chrono::Utc;
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::RwLock;
@@ -11,6 +11,7 @@ use std::sync::Arc;
 use sysinfo::Disks;
 use tracing::{info, warn};
 
+#[derive(Debug)]
 pub struct CoreController {
     config: Arc<RwLock<AppConfig>>,
     state: Arc<RwLock<RecordingState>>,
@@ -20,6 +21,7 @@ pub struct CoreController {
 }
 
 impl CoreController {
+    #[must_use]
     pub fn new(initial_config: Option<AppConfig>) -> Self {
         let (event_tx, event_rx) = crossbeam_channel::unbounded();
         let config = initial_config.unwrap_or_default();
@@ -33,10 +35,12 @@ impl CoreController {
         }
     }
 
+    #[must_use]
     pub fn event_receiver(&self) -> Receiver<CoreEvent> {
         self.event_rx.clone()
     }
 
+    #[must_use]
     pub fn get_config(&self) -> AppConfig {
         self.config.read().clone()
     }
@@ -49,10 +53,12 @@ impl CoreController {
         update_fn(&mut cfg);
     }
 
+    #[must_use]
     pub fn get_state(&self) -> RecordingState {
         self.state.read().clone()
     }
 
+    #[must_use]
     pub fn get_stats(&self) -> RecordingStats {
         self.stats.read().clone()
     }
@@ -69,36 +75,45 @@ impl CoreController {
         self.emit_event(CoreEvent::StateChanged(new_state));
     }
 
-    pub fn prepare_output_path(&self) -> Result<PathBuf> {
+    pub fn prepare_output_path(&self) -> CoreResult<PathBuf> {
         let config = self.config.read();
-        let dir = &config.output.output_dir;
+        let dir = config.output.output_dir.clone();
+        let format = config.output.format;
+        let prefix = config.output.filename_prefix.clone();
+        drop(config);
 
         if !dir.exists() {
-            std::fs::create_dir_all(dir)?;
+            std::fs::create_dir_all(&dir)?;
         }
 
         let now = Utc::now();
         let timestamp = now.format("%Y%m%d_%H%M%S");
-        let ext = config.output.format.extension();
-        let filename = format!("{}_{}.{}", config.output.filename_prefix, timestamp, ext);
+        let ext = format.extension();
+        let filename = format!("{prefix}_{timestamp}.{ext}");
 
         Ok(dir.join(filename))
     }
 
+    #[must_use]
     pub fn check_disk_space(&self, path: &Path) -> u64 {
-        let disks = Disks::new_with_refreshed_list();
-        for disk in &disks {
-            if path.starts_with(disk.mount_point()) {
-                return disk.available_space() / (1024 * 1024);
+        let _ = &self.config;
+        if let Ok(disks) = Disks::new_with_refreshed_list() {
+            for disk in &disks {
+                if path.starts_with(disk.mount_point()) {
+                    return disk.available_space() / (1024 * 1024);
+                }
             }
         }
         10_000
     }
 
-    pub fn transition_to_countdown(&self, seconds: u32) -> Result<()> {
+    pub fn transition_to_countdown(&self, seconds: u32) -> CoreResult<()> {
         let current = self.get_state();
         if !current.can_start() {
-            bail!("Cannot start countdown from state: {:?}", current);
+            return Err(CoreError::InvalidStateTransition {
+                from: format!("{current:?}"),
+                reason: "cannot start countdown".to_string(),
+            });
         }
 
         self.set_state(RecordingState::Countdown {
@@ -107,21 +122,23 @@ impl CoreController {
         Ok(())
     }
 
-    pub fn transition_to_recording(&self, output_path: PathBuf) -> Result<()> {
+    pub fn transition_to_recording(&self, output_path: PathBuf) -> CoreResult<()> {
         let free_mb = self.check_disk_space(&output_path);
         let min_mb = self.config.read().output.min_disk_space_mb;
 
         if free_mb < min_mb {
-            let err = format!(
-                "Insufficient disk space! Available: {} MB, required minimum: {} MB",
-                free_mb, min_mb
-            );
-            warn!("{}", err);
-            self.set_state(RecordingState::Failed { error: err.clone() });
-            bail!(err);
+            let err = CoreError::InsufficientDiskSpace {
+                available_mb: free_mb,
+                required_mb: min_mb,
+            };
+            warn!("{err}");
+            self.set_state(RecordingState::Failed {
+                error: err.to_string(),
+            });
+            return Err(err);
         }
 
-        info!("Starting recording -> output: {:?}", output_path);
+        info!("Starting recording -> output: {output_path:?}");
         self.set_state(RecordingState::Recording {
             started_at: Utc::now(),
             output_path,
@@ -129,7 +146,7 @@ impl CoreController {
         Ok(())
     }
 
-    pub fn transition_to_paused(&self) -> Result<()> {
+    pub fn transition_to_paused(&self) -> CoreResult<()> {
         let current = self.get_state();
         if let RecordingState::Recording {
             started_at,
@@ -143,11 +160,14 @@ impl CoreController {
             });
             Ok(())
         } else {
-            bail!("Cannot pause when not actively recording!");
+            Err(CoreError::InvalidStateTransition {
+                from: format!("{current:?}"),
+                reason: "cannot pause when not actively recording".to_string(),
+            })
         }
     }
 
-    pub fn transition_to_resumed(&self) -> Result<()> {
+    pub fn transition_to_resumed(&self) -> CoreResult<()> {
         let current = self.get_state();
         if let RecordingState::Paused {
             started_at,
@@ -161,7 +181,10 @@ impl CoreController {
             });
             Ok(())
         } else {
-            bail!("Cannot resume when not paused!");
+            Err(CoreError::InvalidStateTransition {
+                from: format!("{current:?}"),
+                reason: "cannot resume when not paused".to_string(),
+            })
         }
     }
 
@@ -182,8 +205,11 @@ impl CoreController {
     where
         F: FnOnce(&mut RecordingStats),
     {
-        let mut stats = self.stats.write();
-        updater(&mut stats);
-        self.emit_event(CoreEvent::StatsUpdated(stats.clone()));
+        let snapshot = {
+            let mut stats = self.stats.write();
+            updater(&mut stats);
+            stats.clone()
+        };
+        self.emit_event(CoreEvent::StatsUpdated(snapshot));
     }
 }

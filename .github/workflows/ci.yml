@@ -40,7 +40,23 @@ jobs:
             libegl-dev \
             libgbm-dev \
             libdrm-dev \
-            libasound2-dev
+            libasound2-dev \
+            ffmpeg
+
+      - name: Install FFmpeg on macOS
+        if: runner.os == 'macOS'
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            brew install ffmpeg
+          fi
+
+      - name: Install FFmpeg on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --no-progress -y
+          }
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master

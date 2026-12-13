@@ -22,8 +22,11 @@ lumaq-capture = { path = "../crates/lumaq-capture" }
 lumaq-audio = { path = "../crates/lumaq-audio" }
 lumaq-encoder = { path = "../crates/lumaq-encoder" }
 lumaq-overlay = { path = "../crates/lumaq-overlay" }
-tauri = { version = "2", features = ["protocol-asset"] }
+tauri = { version = "2", features = ["protocol-asset", "tray-icon", "image-png"] }
 tauri-plugin-global-shortcut = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-clipboard-manager = "2"
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

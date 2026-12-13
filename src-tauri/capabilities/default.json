@@ -1,12 +1,22 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "identifier": "default",
-  "description": "Default capability for Lumaq desktop window",
-  "windows": ["main"],
+  "description": "Default capability for Lumaq desktop windows",
+  "windows": ["main", "area-selector"],
   "permissions": [
     "core:default",
+    "core:window:allow-set-size",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-show",
+    "core:window:allow-hide",
+    "core:window:allow-close",
+    "core:window:allow-set-focus",
+    "core:window:allow-start-dragging",
     "global-shortcut:allow-register",
     "global-shortcut:allow-unregister",
-    "global-shortcut:allow-unregister-all"
+    "global-shortcut:allow-unregister-all",
+    "dialog:default",
+    "opener:default",
+    "clipboard-manager:default"
   ]
 }

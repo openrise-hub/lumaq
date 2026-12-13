@@ -3,6 +3,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum CaptureError {
+    #[error("capture engine is already running")]
+    AlreadyRunning,
     #[error("monitor {index} not found")]
     MonitorNotFound { index: usize },
     #[error("target window not found")]

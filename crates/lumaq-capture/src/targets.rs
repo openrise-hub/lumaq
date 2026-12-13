@@ -27,6 +27,24 @@ pub struct WindowInfo {
 }
 
 #[must_use]
+pub fn format_window_id(id: u32, app_name: &str) -> String {
+    format!("{id}:{app_name}")
+}
+
+#[must_use]
+pub fn window_id_matches(actual_id: u32, actual_app_name: &str, requested_id: &str) -> bool {
+    if format_window_id(actual_id, actual_app_name) == requested_id {
+        return true;
+    }
+
+    requested_id
+        .split(':')
+        .next()
+        .and_then(|prefix| prefix.parse::<u32>().ok())
+        .is_some_and(|parsed_id| parsed_id == actual_id)
+}
+
+#[must_use]
 pub fn list_monitors() -> Vec<MonitorInfo> {
     match Monitor::all() {
         Ok(monitors) => monitors
@@ -101,7 +119,7 @@ fn window_to_info(window: &Window) -> Option<WindowInfo> {
     };
 
     Some(WindowInfo {
-        id: format!("{id}:{app_name}"),
+        id: format_window_id(id, &app_name),
         title: resolved_title,
         app_name,
         x: window.x().unwrap_or(0),
@@ -110,4 +128,20 @@ fn window_to_info(window: &Window) -> Option<WindowInfo> {
         height,
         is_minimized,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{format_window_id, window_id_matches};
+
+    #[test]
+    fn matches_formatted_and_numeric_window_ids() {
+        let formatted = format_window_id(4210, "Code");
+        assert_eq!(formatted, "4210:Code");
+        assert!(window_id_matches(4210, "Code", &formatted));
+        assert!(window_id_matches(4210, "RenamedApp", &formatted));
+        assert!(window_id_matches(4210, "Code", "4210"));
+        assert!(!window_id_matches(4211, "Code", &formatted));
+        assert!(!window_id_matches(4210, "Code", "not-an-id"));
+    }
 }

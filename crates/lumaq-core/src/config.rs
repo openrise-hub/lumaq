@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CaptureMode {
     FullScreen,
@@ -9,7 +9,7 @@ pub enum CaptureMode {
     Area,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AreaRegion {
     pub x: i32,
@@ -29,7 +29,7 @@ impl Default for AreaRegion {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TargetSelection {
     pub mode: CaptureMode,
@@ -51,23 +51,19 @@ impl Default for TargetSelection {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VideoFormat {
+    #[default]
     Mp4,
     Mkv,
     Webm,
     Gif,
 }
 
-impl Default for VideoFormat {
-    fn default() -> Self {
-        Self::Mp4
-    }
-}
-
 impl VideoFormat {
-    pub fn extension(&self) -> &'static str {
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
         match self {
             Self::Mp4 => "mp4",
             Self::Mkv => "mkv",
@@ -77,36 +73,26 @@ impl VideoFormat {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum QualityPreset {
     Ultra,
+    #[default]
     High,
     Medium,
     Low,
 }
 
-impl Default for QualityPreset {
-    fn default() -> Self {
-        Self::High
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum HardwareEncoderMode {
+    #[default]
     Auto,
     Nvenc,
     QuickSync,
     Amf,
     Vaapi,
     SoftwareCpu,
-}
-
-impl Default for HardwareEncoderMode {
-    fn default() -> Self {
-        Self::Auto
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -155,21 +141,16 @@ impl Default for AudioSettings {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WebcamShape {
+    #[default]
     Circle,
     RoundedRectangle,
     Square,
 }
 
-impl Default for WebcamShape {
-    fn default() -> Self {
-        Self::Circle
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebcamPipSettings {
     pub enabled: bool,
@@ -201,6 +182,7 @@ impl Default for WebcamPipSettings {
     }
 }
 
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OverlayEffectsSettings {
@@ -227,7 +209,7 @@ impl Default for OverlayEffectsSettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OutputSettings {
     pub output_dir: PathBuf,
@@ -241,7 +223,7 @@ pub struct OutputSettings {
 impl Default for OutputSettings {
     fn default() -> Self {
         let default_dir = directories::UserDirs::new()
-            .and_then(|dirs| dirs.video_dir().map(|p| p.to_path_buf()))
+            .and_then(|dirs| dirs.video_dir().map(std::path::Path::to_path_buf))
             .unwrap_or_else(|| PathBuf::from("./recordings"));
 
         Self {

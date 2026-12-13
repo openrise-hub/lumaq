@@ -2,9 +2,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum RecordingState {
+    #[default]
     Idle,
     Armed,
     Countdown {
@@ -32,38 +33,45 @@ pub enum RecordingState {
     },
 }
 
-impl Default for RecordingState {
-    fn default() -> Self {
-        Self::Idle
-    }
-}
-
 impl RecordingState {
-    pub fn is_recording(&self) -> bool {
+    #[must_use]
+    pub const fn is_recording(&self) -> bool {
         matches!(self, Self::Recording { .. } | Self::Paused { .. })
     }
 
-    pub fn is_paused(&self) -> bool {
+    #[must_use]
+    pub const fn is_paused(&self) -> bool {
         matches!(self, Self::Paused { .. })
     }
 
-    pub fn is_counting_down(&self) -> bool {
+    #[must_use]
+    pub const fn is_counting_down(&self) -> bool {
         matches!(self, Self::Countdown { .. })
     }
 
-    pub fn can_start(&self) -> bool {
-        matches!(self, Self::Idle | Self::Completed { .. } | Self::Failed { .. })
+    #[must_use]
+    pub const fn can_start(&self) -> bool {
+        matches!(
+            self,
+            Self::Idle | Self::Completed { .. } | Self::Failed { .. }
+        )
     }
 
-    pub fn can_pause(&self) -> bool {
+    #[must_use]
+    pub const fn can_pause(&self) -> bool {
         matches!(self, Self::Recording { .. })
     }
 
-    pub fn can_resume(&self) -> bool {
+    #[must_use]
+    pub const fn can_resume(&self) -> bool {
         matches!(self, Self::Paused { .. })
     }
 
-    pub fn can_stop(&self) -> bool {
-        matches!(self, Self::Recording { .. } | Self::Paused { .. } | Self::Countdown { .. })
+    #[must_use]
+    pub const fn can_stop(&self) -> bool {
+        matches!(
+            self,
+            Self::Recording { .. } | Self::Paused { .. } | Self::Countdown { .. }
+        )
     }
 }

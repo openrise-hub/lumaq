@@ -26,22 +26,16 @@ pub struct WindowInfo {
     pub is_minimized: bool,
 }
 
+#[must_use]
 pub fn list_monitors() -> Vec<MonitorInfo> {
     match Monitor::all() {
         Ok(monitors) => monitors
             .into_iter()
             .enumerate()
-            .map(|(idx, m)| MonitorInfo {
-                id: idx,
-                name: m.name().to_string(),
-                width: m.width(),
-                height: m.height(),
-                is_primary: m.is_primary(),
-                scale_factor: m.scale_factor(),
-            })
+            .filter_map(|(idx, monitor)| monitor_to_info(idx, &monitor))
             .collect(),
         Err(err) => {
-            error!("Failed to enumerate monitors: {}", err);
+            error!("Failed to enumerate monitors: {err}");
             vec![MonitorInfo {
                 id: 0,
                 name: "Primary Display".to_string(),
@@ -54,43 +48,66 @@ pub fn list_monitors() -> Vec<MonitorInfo> {
     }
 }
 
+fn monitor_to_info(id: usize, monitor: &Monitor) -> Option<MonitorInfo> {
+    let name = monitor.name().ok()?;
+    let width = monitor.width().ok()?;
+    let height = monitor.height().ok()?;
+    let is_primary = monitor.is_primary().unwrap_or(false);
+    let scale_factor = monitor.scale_factor().unwrap_or(1.0);
+
+    Some(MonitorInfo {
+        id,
+        name,
+        width,
+        height,
+        is_primary,
+        scale_factor,
+    })
+}
+
+#[must_use]
 pub fn list_windows() -> Vec<WindowInfo> {
     match Window::all() {
         Ok(windows) => windows
             .into_iter()
-            .filter_map(|w| {
-                let title = w.title().to_string();
-                let app_name = w.app_name().to_string();
-                let width = w.width();
-                let height = w.height();
-                let is_minimized = w.is_minimized();
-
-                if title.trim().is_empty() && app_name.trim().is_empty() {
-                    return None;
-                }
-                if width < 50 || height < 50 {
-                    return None;
-                }
-
-                Some(WindowInfo {
-                    id: format!("{}:{}", w.id(), app_name),
-                    title: if title.is_empty() {
-                        app_name.clone()
-                    } else {
-                        title
-                    },
-                    app_name,
-                    x: w.x(),
-                    y: w.y(),
-                    width,
-                    height,
-                    is_minimized,
-                })
-            })
+            .filter_map(|window| window_to_info(&window))
             .collect(),
         Err(err) => {
-            error!("Failed to enumerate windows: {}", err);
+            error!("Failed to enumerate windows: {err}");
             Vec::new()
         }
     }
+}
+
+fn window_to_info(window: &Window) -> Option<WindowInfo> {
+    let id = window.id().ok()?;
+    let title = window.title().unwrap_or_default();
+    let app_name = window.app_name().unwrap_or_default();
+    let width = window.width().ok()?;
+    let height = window.height().ok()?;
+    let is_minimized = window.is_minimized().unwrap_or(false);
+
+    if title.trim().is_empty() && app_name.trim().is_empty() {
+        return None;
+    }
+    if width < 50 || height < 50 {
+        return None;
+    }
+
+    let resolved_title = if title.is_empty() {
+        app_name.clone()
+    } else {
+        title
+    };
+
+    Some(WindowInfo {
+        id: format!("{id}:{app_name}"),
+        title: resolved_title,
+        app_name,
+        x: window.x().unwrap_or(0),
+        y: window.y().unwrap_or(0),
+        width,
+        height,
+        is_minimized,
+    })
 }

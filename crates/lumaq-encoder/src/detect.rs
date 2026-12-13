@@ -2,6 +2,7 @@ use lumaq_core::config::HardwareEncoderMode;
 use serde::{Deserialize, Serialize};
 use tracing::info;
 
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HardwareEncoderCapabilities {
@@ -13,24 +14,21 @@ pub struct HardwareEncoderCapabilities {
     pub ffmpeg_path: Option<String>,
 }
 
+#[must_use]
 pub fn detect_capabilities() -> HardwareEncoderCapabilities {
-    let ffmpeg_path = which::which("ffmpeg").ok().map(|p| p.to_string_lossy().to_string());
+    let ffmpeg_path = which::which("ffmpeg")
+        .ok()
+        .map(|path| path.to_string_lossy().to_string());
     let ffmpeg_installed = ffmpeg_path.is_some();
 
     #[cfg(target_os = "windows")]
-    let (has_nvenc, has_quicksync, has_amf, has_vaapi) = {
-        (true, true, true, false)
-    };
+    let (has_nvenc, has_quicksync, has_amf, has_vaapi) = (true, true, true, false);
 
     #[cfg(target_os = "linux")]
-    let (has_nvenc, has_quicksync, has_amf, has_vaapi) = {
-        (true, false, false, true)
-    };
+    let (has_nvenc, has_quicksync, has_amf, has_vaapi) = (true, false, false, true);
 
     #[cfg(target_os = "macos")]
-    let (has_nvenc, has_quicksync, has_amf, has_vaapi) = {
-        (false, false, false, false)
-    };
+    let (has_nvenc, has_quicksync, has_amf, has_vaapi) = (false, false, false, false);
 
     let caps = HardwareEncoderCapabilities {
         has_nvenc,
@@ -41,11 +39,15 @@ pub fn detect_capabilities() -> HardwareEncoderCapabilities {
         ffmpeg_path,
     };
 
-    info!("Hardware encoder capabilities detected: {:?}", caps);
+    info!("Hardware encoder capabilities detected: {caps:?}");
     caps
 }
 
-pub fn resolve_codec_flag(mode: HardwareEncoderMode, caps: &HardwareEncoderCapabilities) -> &'static str {
+#[must_use]
+pub const fn resolve_codec_flag(
+    mode: HardwareEncoderMode,
+    caps: &HardwareEncoderCapabilities,
+) -> &'static str {
     match mode {
         HardwareEncoderMode::Nvenc if caps.has_nvenc => "h264_nvenc",
         HardwareEncoderMode::QuickSync if caps.has_quicksync => "h264_qsv",
@@ -62,6 +64,10 @@ pub fn resolve_codec_flag(mode: HardwareEncoderMode, caps: &HardwareEncoderCapab
                 "libx264"
             }
         }
-        _ => "libx264",
+        HardwareEncoderMode::SoftwareCpu
+        | HardwareEncoderMode::Nvenc
+        | HardwareEncoderMode::QuickSync
+        | HardwareEncoderMode::Amf
+        | HardwareEncoderMode::Vaapi => "libx264",
     }
 }

@@ -25,7 +25,7 @@ jobs:
             args: --target x86_64-apple-darwin
             rust_target: x86_64-apple-darwin
           - label: Linux x64
-            platform: ubuntu-22.04
+            platform: ubuntu-24.04
             args: ""
             rust_target: ""
           - label: Windows x64
@@ -89,6 +89,8 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NO_STRIP: true
+          APPIMAGE_EXTRACT_AND_RUN: 1
         with:
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           releaseName: "Lumaq v__VERSION__"

@@ -13,6 +13,7 @@ lumaq-core = { path = "../lumaq-core" }
 serde.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+chrono.workspace = true
 crossbeam-channel.workspace = true
 parking_lot.workspace = true
 image.workspace = true

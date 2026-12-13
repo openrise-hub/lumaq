@@ -1,9 +1,11 @@
 use crate::error::{CaptureError, CaptureResult};
 use crate::targets::window_id_matches;
+use chrono::Utc;
 use crossbeam_channel::{Sender, TrySendError};
-use image::RgbaImage;
-use lumaq_core::config::{AreaRegion, CaptureMode, TargetSelection};
+use image::{ImageFormat, RgbaImage};
+use lumaq_core::config::{sanitize_filename_prefix, AreaRegion, CaptureMode, TargetSelection};
 use parking_lot::Mutex;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -173,6 +175,45 @@ pub fn advance_frame_deadline(
     } else {
         lag_limit
     }
+}
+
+pub fn capture_single_frame(target: &TargetSelection) -> CaptureResult<RgbaImage> {
+    let monitors = Monitor::all().unwrap_or_default();
+    let selected_monitor = monitors.get(target.monitor_index);
+    let mut cached_window = None;
+    capture_target_frame(target, selected_monitor, &mut cached_window)
+}
+
+pub fn save_screenshot_png(
+    image: &RgbaImage,
+    output_dir: &Path,
+    filename_prefix: &str,
+) -> CaptureResult<PathBuf> {
+    let prefix = sanitize_filename_prefix(filename_prefix)
+        .map_err(|err| CaptureError::CaptureFailed(err.to_string()))?;
+    if !output_dir.exists() {
+        std::fs::create_dir_all(output_dir)?;
+    }
+
+    let timestamp = Utc::now().format("%Y%m%d_%H%M%S");
+    for suffix in 0u64..10_000 {
+        let name = if suffix == 0 {
+            format!("{prefix}_shot_{timestamp}.png")
+        } else {
+            format!("{prefix}_shot_{timestamp}_{suffix}.png")
+        };
+        let candidate = output_dir.join(name);
+        if !candidate.exists() {
+            image
+                .save_with_format(&candidate, ImageFormat::Png)
+                .map_err(|err| CaptureError::CaptureFailed(err.to_string()))?;
+            return Ok(candidate);
+        }
+    }
+
+    Err(CaptureError::CaptureFailed(
+        "exhausted unique screenshot filename attempts".to_string(),
+    ))
 }
 
 fn run_capture_loop(ctx: &CaptureLoopContext) {
@@ -346,10 +387,33 @@ fn capture_area(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
-    use super::{advance_frame_deadline, compute_safe_crop_bounds, CaptureEngine};
+    use super::{
+        advance_frame_deadline, compute_safe_crop_bounds, save_screenshot_png, CaptureEngine,
+    };
     use crossbeam_channel::bounded;
+    use image::RgbaImage;
     use lumaq_core::config::{AreaRegion, CaptureMode, TargetSelection};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn saves_valid_png_screenshot_without_collisions() {
+        let dir = std::env::temp_dir().join("lumaq_screenshot_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        let img = RgbaImage::from_raw(4, 4, vec![255u8; 4 * 4 * 4]).unwrap();
+
+        let first = save_screenshot_png(&img, &dir, "Capture").unwrap();
+        let second = save_screenshot_png(&img, &dir, "Capture").unwrap();
+        assert_ne!(first, second);
+
+        let bytes = std::fs::read(&first).unwrap();
+        assert_eq!(
+            bytes.get(0..8),
+            Some([137, 80, 78, 71, 13, 10, 26, 10].as_slice())
+        );
+        assert!(save_screenshot_png(&img, &dir, "../bad").is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn crop_bounds_stay_within_image_edges() {

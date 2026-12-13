@@ -4,7 +4,7 @@ use crate::pipeline::{EncoderSession, EncoderStartRequest, EncodingSummary};
 use chrono::Utc;
 use crossbeam_channel::bounded;
 use lumaq_audio::AudioEngine;
-use lumaq_capture::CaptureEngine;
+use lumaq_capture::{capture_single_frame, save_screenshot_png, CaptureEngine};
 use lumaq_core::config::AppConfig;
 use lumaq_core::controller::CoreController;
 use lumaq_core::telemetry::RecordingStats;
@@ -50,9 +50,42 @@ impl RecordingSession {
         &self.capabilities
     }
 
+    pub fn start_audio_monitor(&self) -> EncoderResult<()> {
+        if self.controller.get_state().is_recording() {
+            return Ok(());
+        }
+        let audio_cfg = self.controller.get_config().audio;
+        self.audio.start_monitoring(audio_cfg)?;
+        Ok(())
+    }
+
+    pub fn stop_audio_monitor(&self) {
+        if !self.controller.get_state().is_recording() {
+            self.audio.stop();
+        }
+    }
+
+    #[must_use]
+    pub fn audio_meter_levels(&self) -> (f32, f32) {
+        self.audio.get_meter_levels()
+    }
+
+    pub fn take_screenshot(&self) -> EncoderResult<PathBuf> {
+        let config = self.controller.get_config();
+        config.validate()?;
+        let frame = capture_single_frame(&config.target)?;
+        let path = save_screenshot_png(
+            &frame,
+            &config.output.output_dir,
+            &config.output.filename_prefix,
+        )?;
+        Ok(path)
+    }
+
     pub fn start(&self) -> EncoderResult<PathBuf> {
         let config = self.controller.get_config();
         config.validate()?;
+        self.audio.stop();
         let output_path = self.controller.prepare_output_path()?;
         self.controller
             .transition_to_recording(output_path.clone())?;

@@ -1,4 +1,4 @@
-use crate::audio_wav::AudioTimelineMixer;
+use crate::audio_wav::StreamingWavMixer;
 use crate::detect::{detect_capabilities, resolve_video_codec, HardwareEncoderCapabilities};
 use crate::error::{EncoderError, EncoderResult};
 use crossbeam_channel::Receiver;
@@ -535,9 +535,17 @@ fn encode_ffmpeg(ctx: &EncoderContext) -> EncoderResult<EncodingSummary> {
         .map(PathBuf::from)
         .ok_or(EncoderError::FfmpegMissing)?;
 
+    let temp_video = make_sidecar_path(
+        &ctx.output_path,
+        "video",
+        ctx.config.output.format.extension(),
+    );
+    let temp_audio = make_sidecar_path(&ctx.output_path, "audio", "wav");
+
     let audio_stop = Arc::new(AtomicBool::new(false));
     let audio_handle = spawn_audio_collector(
         ctx.audio_rx.clone(),
+        temp_audio.clone(),
         Arc::clone(&audio_stop),
         Arc::clone(&ctx.is_paused),
     )?;
@@ -546,6 +554,7 @@ fn encode_ffmpeg(ctx: &EncoderContext) -> EncoderResult<EncodingSummary> {
     let Some(first_frame) = first_frame else {
         audio_stop.store(true, Ordering::SeqCst);
         let _ = audio_handle.join();
+        let _ = std::fs::remove_file(&temp_audio);
         return Err(EncoderError::EncodingFailed(
             "no video frames received before encoder stopped".to_string(),
         ));
@@ -569,12 +578,6 @@ fn encode_ffmpeg(ctx: &EncoderContext) -> EncoderResult<EncodingSummary> {
         ctx.config.video.encoder,
         &ctx.caps,
     );
-    let temp_video = make_sidecar_path(
-        &ctx.output_path,
-        "video",
-        ctx.config.output.format.extension(),
-    );
-    let temp_audio = make_sidecar_path(&ctx.output_path, "audio", "wav");
     let args = build_video_ffmpeg_args(
         spec,
         ctx.config.output.format,
@@ -587,12 +590,13 @@ fn encode_ffmpeg(ctx: &EncoderContext) -> EncoderResult<EncodingSummary> {
     let video_result = run_video_ffmpeg_pipe(&ffmpeg_bin, &args, &first_frame, &temp_video, ctx);
 
     audio_stop.store(true, Ordering::SeqCst);
-    let mixer = audio_handle
+    let audio_frames = audio_handle
         .join()
-        .map_err(|_| EncoderError::WorkerPanicked)?;
+        .map_err(|_| EncoderError::WorkerPanicked)??;
 
     if let Err(err) = video_result {
         let _ = std::fs::remove_file(&temp_video);
+        let _ = std::fs::remove_file(&temp_audio);
         return Err(err);
     }
 
@@ -604,7 +608,7 @@ fn encode_ffmpeg(ctx: &EncoderContext) -> EncoderResult<EncodingSummary> {
             output: &ctx.output_path,
         },
         ctx.config.output.format,
-        &mixer,
+        audio_frames > 0,
     )?;
 
     let final_bytes = std::fs::metadata(&ctx.output_path)?.len();
@@ -618,25 +622,26 @@ fn encode_ffmpeg(ctx: &EncoderContext) -> EncoderResult<EncodingSummary> {
 
 fn spawn_audio_collector(
     audio_rx: Receiver<AudioChunk>,
+    wav_path: PathBuf,
     stop_flag: Arc<AtomicBool>,
     paused_flag: Arc<AtomicBool>,
-) -> EncoderResult<JoinHandle<AudioTimelineMixer>> {
+) -> EncoderResult<JoinHandle<EncoderResult<u64>>> {
     std::thread::Builder::new()
         .name("lumaq-audio-mixer".into())
         .spawn(move || {
-            let mut mixer = AudioTimelineMixer::new();
+            let mut mixer = StreamingWavMixer::create(&wav_path)?;
             loop {
                 match audio_rx.recv_timeout(Duration::from_millis(50)) {
                     Ok(chunk) => {
                         if !paused_flag.load(Ordering::Relaxed) {
-                            mixer.push_chunk(&chunk);
+                            mixer.push_chunk(&chunk)?;
                         }
                     }
                     Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
                         if stop_flag.load(Ordering::Relaxed) {
                             while let Ok(chunk) = audio_rx.try_recv() {
                                 if !paused_flag.load(Ordering::Relaxed) {
-                                    mixer.push_chunk(&chunk);
+                                    mixer.push_chunk(&chunk)?;
                                 }
                             }
                             break;
@@ -645,7 +650,12 @@ fn spawn_audio_collector(
                     Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
                 }
             }
-            mixer
+            if mixer.is_empty() {
+                drop(mixer);
+                let _ = std::fs::remove_file(&wav_path);
+                return Ok(0);
+            }
+            mixer.finalize()
         })
         .map_err(EncoderError::ThreadSpawn)
 }
@@ -768,9 +778,10 @@ fn finalize_output_media(
     ffmpeg_bin: &Path,
     paths: MuxPaths<'_>,
     format: VideoFormat,
-    mixer: &AudioTimelineMixer,
+    has_audio_wav: bool,
 ) -> EncoderResult<bool> {
-    if mixer.is_empty() {
+    if !has_audio_wav {
+        let _ = std::fs::remove_file(paths.audio);
         if paths.output.exists() {
             let _ = std::fs::remove_file(paths.output);
         }
@@ -778,7 +789,6 @@ fn finalize_output_media(
         return Ok(false);
     }
 
-    let _frames = mixer.write_wav(paths.audio)?;
     let mux_args = build_mux_ffmpeg_args(paths.video, paths.audio, paths.output, format);
     let output = Command::new(ffmpeg_bin)
         .args(&mux_args)

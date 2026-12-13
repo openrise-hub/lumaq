@@ -98,10 +98,24 @@ impl AudioEngine {
         *self.system_db.lock() = -60.0;
     }
 
+    pub fn start_monitoring(&self, config: AudioSettings) -> AudioResult<()> {
+        self.stop();
+        self.start_internal(config, None, true)
+    }
+
     pub fn start_audio_capture(
         &self,
         config: AudioSettings,
         chunk_tx: Sender<AudioChunk>,
+    ) -> AudioResult<()> {
+        self.start_internal(config, Some(chunk_tx), false)
+    }
+
+    fn start_internal(
+        &self,
+        config: AudioSettings,
+        chunk_tx: Option<Sender<AudioChunk>>,
+        best_effort: bool,
     ) -> AudioResult<()> {
         if self
             .is_running
@@ -119,6 +133,7 @@ impl AudioEngine {
         let worker_ctx = AudioWorkerContext {
             config,
             chunk_tx,
+            best_effort,
             is_running: Arc::clone(&self.is_running),
             is_paused: Arc::clone(&self.is_paused),
             cmd_rx,
@@ -171,7 +186,8 @@ impl Drop for AudioEngine {
 
 struct AudioWorkerContext {
     config: AudioSettings,
-    chunk_tx: Sender<AudioChunk>,
+    chunk_tx: Option<Sender<AudioChunk>>,
+    best_effort: bool,
     is_running: Arc<AtomicBool>,
     is_paused: Arc<AtomicBool>,
     cmd_rx: Receiver<AudioWorkerCommand>,
@@ -181,7 +197,7 @@ struct AudioWorkerContext {
 
 struct StreamSink {
     source: AudioSourceKind,
-    tx: Sender<AudioChunk>,
+    tx: Option<Sender<AudioChunk>>,
     db_store: Arc<Mutex<f32>>,
     is_paused: Arc<AtomicBool>,
     start_time: Instant,
@@ -198,9 +214,12 @@ fn run_audio_worker(ctx: &AudioWorkerContext, startup_tx: &Sender<AudioResult<()
                 active_streams.push(stream);
                 info!("Microphone stream active");
             }
-            Err(err) => {
+            Err(err) if !ctx.best_effort => {
                 let _ = startup_tx.send(Err(err));
                 return;
+            }
+            Err(err) => {
+                error!("Idle microphone monitor skipped: {err}");
             }
         }
     }
@@ -211,10 +230,13 @@ fn run_audio_worker(ctx: &AudioWorkerContext, startup_tx: &Sender<AudioResult<()
                 active_streams.push(stream);
                 info!("System audio loopback stream active");
             }
-            Err(err) => {
+            Err(err) if !ctx.best_effort => {
                 drop(active_streams);
                 let _ = startup_tx.send(Err(err));
                 return;
+            }
+            Err(err) => {
+                error!("Idle system audio monitor skipped: {err}");
             }
         }
     }
@@ -557,6 +579,10 @@ fn emit_scaled_samples(
     let (samples, db) = scale_and_clamp_pcm(raw_samples, volume);
     *sink.db_store.lock() = db;
 
+    let Some(ref tx) = sink.tx else {
+        return;
+    };
+
     let timestamp_ns = u64::try_from(sink.start_time.elapsed().as_nanos()).unwrap_or(u64::MAX);
     let chunk = AudioChunk {
         source: sink.source,
@@ -565,7 +591,7 @@ fn emit_scaled_samples(
         samples,
         timestamp_ns,
     };
-    let _ = sink.tx.try_send(chunk);
+    let _ = tx.try_send(chunk);
 }
 
 fn f64_to_f32_clamped(value: f64) -> f32 {

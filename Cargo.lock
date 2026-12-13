@@ -2233,6 +2233,7 @@ dependencies = [
 name = "lumaq-capture"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "crossbeam-channel",
  "image",
  "lumaq-core",
@@ -2252,6 +2253,7 @@ dependencies = [
  "directories",
  "parking_lot 0.13.0",
  "serde",
+ "serde_json",
  "sysinfo",
  "thiserror 2.0.21",
  "tracing",

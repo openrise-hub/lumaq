@@ -99,8 +99,7 @@ pub fn detect_capabilities() -> HardwareEncoderCapabilities {
         .output()
         .ok()
         .filter(|out| out.status.success())
-        .map(|out| parse_ffmpeg_encoders(&String::from_utf8_lossy(&out.stdout)))
-        .unwrap_or_default();
+        .map_or_default(|out| parse_ffmpeg_encoders(&String::from_utf8_lossy(&out.stdout)));
 
     let caps = HardwareEncoderCapabilities {
         has_nvenc: listed.nvenc && probe_encoder(&ffmpeg_bin, "h264_nvenc"),

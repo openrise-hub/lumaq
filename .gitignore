@@ -1,12 +1,12 @@
 /target/
 **/*.rs.bk
-Cargo.lock
 
 /node_modules/
 /dist/
 /.vite/
 
 src-tauri/target/
+src-tauri/gen/
 
 .DS_Store
 Thumbs.db

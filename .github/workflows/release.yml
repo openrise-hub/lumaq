@@ -98,7 +98,7 @@ jobs:
           args: ${{ matrix.args }}
 
       - name: Upload bundle artifacts for checksum generation
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: installers-${{ matrix.label }}
           path: |
@@ -116,7 +116,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download built installers
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release-artifacts
           merge-multiple: true
@@ -128,7 +128,7 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Upload checksum artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: SHA256SUMS
           path: release-artifacts/SHA256SUMS.txt

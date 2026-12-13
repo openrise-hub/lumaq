@@ -1,25 +1,38 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createAgent } from "@ui-sdk/react/agent";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { createPreviewBridge } from "./lib/bridge";
 
 const agent = createAgent();
 
 describe("Lumaq Studio", () => {
-  it("renders studio controls, switches capture modes, and validates filename prefix", async () => {
+  it("switches capture modes, opens screen area selector, and validates filename prefix inside Advanced settings", async () => {
     const user = userEvent.setup();
     render(<App bridge={createPreviewBridge()} />);
 
     await screen.findByText('Display 1 (Studio 27")');
 
     await user.click(screen.getByRole("radio", { name: /Custom Area/i }));
-    expect(screen.getByText("Visual Bounds Preview")).toBeTruthy();
+    expect(screen.getByLabelText("Visual Bounds Preview")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: /Drag on Screen/i }));
+    await screen.findByRole("dialog", { name: "Screen area selector" });
+    await user.click(screen.getByRole("button", { name: "1:1" }));
+    await user.click(screen.getByRole("button", { name: /Confirm Area/i }));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Screen area selector" }),
+      ).toBeNull();
+    });
 
     await user.click(screen.getByRole("radio", { name: /Window/i }));
     expect(screen.getByText("Target window")).toBeTruthy();
 
+    await user.click(
+      screen.getByRole("button", { name: /Advanced settings/i }),
+    );
     const prefixInput = screen.getByLabelText("Filename prefix");
     await user.clear(prefixInput);
     await user.type(prefixInput, "../bad");
@@ -35,9 +48,51 @@ describe("Lumaq Studio", () => {
     ).toBe(true);
   });
 
-  it("runs recording lifecycle from start through pause, resume, stop, library trim, and delete", async () => {
+  it("applies one-click capture profiles, changes output folder, takes screenshot, and toggles mini mode", async () => {
     const user = userEvent.setup();
     const bridge = createPreviewBridge();
+    const revealSpy = vi.spyOn(bridge, "revealInFolder");
+    const compactSpy = vi.spyOn(bridge, "setCompactMode");
+
+    render(<App bridge={bridge} />);
+    await screen.findByText('Display 1 (Studio 27")');
+
+    await user.click(screen.getByRole("button", { name: /Snippet GIF/i }));
+    const afterProfile = await bridge.getConfig();
+    expect(afterProfile.output.format).toBe("gif");
+    expect(afterProfile.video.fps).toBe(15);
+    expect(afterProfile.video.scaleFactor).toBe(0.5);
+
+    await user.click(
+      screen.getByRole("button", { name: "Choose output folder" }),
+    );
+    await screen.findAllByText("./recordings/Demos");
+
+    await user.click(
+      screen.getByRole("button", { name: "Reveal output folder" }),
+    );
+    expect(revealSpy).toHaveBeenCalledWith(null);
+
+    await user.click(screen.getByRole("button", { name: "Take screenshot" }));
+    await screen.findByText("Screenshot saved");
+
+    await user.click(
+      screen.getByRole("button", { name: "Switch to mini mode" }),
+    );
+    await screen.findByRole("region", { name: "Compact recorder controls" });
+    expect(compactSpy).toHaveBeenCalledWith(true);
+
+    await user.click(
+      screen.getByRole("button", { name: "Expand to full studio" }),
+    );
+    await screen.findByRole("heading", { name: "Lumaq" });
+    expect(compactSpy).toHaveBeenCalledWith(false);
+  });
+
+  it("runs recording lifecycle with post-stop actions, library reveal, trim, and delete", async () => {
+    const user = userEvent.setup();
+    const bridge = createPreviewBridge();
+    const revealSpy = vi.spyOn(bridge, "revealInFolder");
     const initialConfig = await bridge.getConfig();
     initialConfig.output.countdownSeconds = 0;
     await bridge.updateConfig(initialConfig);
@@ -61,10 +116,15 @@ describe("Lumaq Studio", () => {
       ).toBeNull();
     });
 
-    await user.click(screen.getByRole("tab", { name: /Recordings Library/i }));
+    await screen.findByText("Recording saved");
+    await user.click(screen.getByRole("button", { name: "View in Library" }));
+
     expect(screen.getByText("3 clips in output directory")).toBeTruthy();
     const savedRecordings = await bridge.listRecordings();
     expect(savedRecordings[0]?.name).not.toContain("..");
+
+    await user.click(screen.getByRole("button", { name: /Reveal in folder/i }));
+    expect(revealSpy).toHaveBeenCalledWith(savedRecordings[0]?.path);
 
     await user.click(screen.getByRole("button", { name: /Trim clip/i }));
     await screen.findByText("Trim & Export Clip");
@@ -91,7 +151,7 @@ describe("Lumaq Studio", () => {
     ).toBe(true);
   });
 
-  it("exposes named controls to ui-sdk agent bridge", async () => {
+  it("exposes named controls to ui-sdk agent bridge including Advanced settings collapsible", async () => {
     render(<App bridge={createPreviewBridge()} />);
     await screen.findByText('Display 1 (Studio 27")');
     await act(async () => {
@@ -116,21 +176,26 @@ describe("Lumaq Studio", () => {
     const labels = components.map((entry) => entry.label);
     for (const expected of [
       "Capture mode",
-      "Output format",
-      "Quality preset",
-      "Filename prefix",
+      "Advanced settings",
+      "Choose output folder",
+      "Take screenshot",
       "Start Recording",
     ]) {
       expect(labels, `${expected} missing from snapshot`).toContain(expected);
     }
 
-    const result = await agent.act({
+    const openResult = await agent.act({
+      steps: [{ ref: "Advanced settings", action: "toggle" }],
+    });
+    expect(openResult.ok, openResult.error?.message).toBe(true);
+
+    const advancedResult = await agent.act({
       steps: [
-        { ref: "Filename prefix", action: "setValue", args: ["Studio_Take"] },
         { ref: "Output format", action: "setValue", args: ["WebM"] },
+        { ref: "Filename prefix", action: "setValue", args: ["Studio_Take"] },
       ],
     });
-    expect(result.ok, result.error?.message).toBe(true);
+    expect(advancedResult.ok, advancedResult.error?.message).toBe(true);
     expect(
       (screen.getByLabelText("Filename prefix") as HTMLInputElement).value,
     ).toBe("Studio_Take");

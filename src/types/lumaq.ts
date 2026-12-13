@@ -15,6 +15,12 @@ export type HardwareEncoderMode =
 
 export type WebcamShape = "circle" | "roundedRectangle" | "square";
 
+export type CaptureProfileId =
+  | "crispDemo"
+  | "quickShare"
+  | "webClip"
+  | "snippetGif";
+
 export interface AreaRegion {
   x: number;
   y: number;
@@ -123,6 +129,16 @@ export interface RecordingStats {
   micDb: number;
   systemDb: number;
   diskFreeMb: number;
+}
+
+export interface AudioLevelPayload {
+  micDb: number;
+  systemDb: number;
+}
+
+export interface ScreenshotResult {
+  path: string;
+  copiedToClipboard: boolean;
 }
 
 export interface MonitorInfo {

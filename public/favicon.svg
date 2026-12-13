@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="lumaq-tile" x1="12" y1="2" x2="52" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E212B" />
+      <stop offset="100%" stop-color="#0B0D11" />
+    </linearGradient>
+    <linearGradient id="lumaq-core" x1="22" y1="20" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF5C61" />
+      <stop offset="55%" stop-color="#E5484D" />
+      <stop offset="100%" stop-color="#BF2630" />
+    </linearGradient>
+    <radialGradient id="lumaq-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#E5484D" stop-opacity="0.30" />
+      <stop offset="100%" stop-color="#E5484D" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#lumaq-tile)" stroke="#2E3340" stroke-width="1.4" />
+  <circle cx="32" cy="32" r="22" fill="url(#lumaq-glow)" />
+  <path d="M14.5 22.5V17.8C14.5 15.98 15.98 14.5 17.8 14.5H22.5" stroke="#F4F6FA" stroke-opacity="0.88" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M41.5 14.5H46.2C48.02 14.5 49.5 15.98 49.5 17.8V22.5" stroke="#F4F6FA" stroke-opacity="0.88" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M49.5 41.5V46.2C49.5 48.02 48.02 49.5 46.2 49.5H41.5" stroke="#F4F6FA" stroke-opacity="0.88" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M22.5 49.5H17.8C15.98 49.5 14.5 48.02 14.5 46.2V41.5" stroke="#F4F6FA" stroke-opacity="0.88" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="32" cy="32" r="14.2" stroke="#E5484D" stroke-opacity="0.34" stroke-width="1.6" />
+  <circle cx="32" cy="32" r="9.8" fill="url(#lumaq-core)" />
+  <circle cx="32" cy="32" r="9.2" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1" />
+</svg>

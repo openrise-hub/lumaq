@@ -8,7 +8,7 @@ export default mergeConfig(
       environment: "jsdom",
       setupFiles: ["./src/test/setup.ts"],
       css: false,
-      testTimeout: 15_000,
+      testTimeout: 25_000,
     },
   }),
 );

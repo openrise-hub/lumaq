@@ -4,22 +4,22 @@ Cross-platform desktop screen recorder built with Rust, Tauri v2, `xcap`, `cpal`
 
 ## Features
 
-- **Flexible capture targets:** Full display, individual application window (tracked by stable window ID), or custom screen region with live visual bounds preview.
-- **Synchronized audio capture:** Multi-format PCM microphone input (`F32`, `I16`, `U16`, `I32`) plus platform system-audio loopback (WASAPI loopback on Windows, PipeWire/PulseAudio monitor source selection on Linux, and CoreAudio loopback/virtual input support on macOS) mixed onto a shared 48 kHz stereo timeline.
-- **Hardware-accelerated FFmpeg encoding:** Live FFmpeg encoder probing (`h264_nvenc`, `h264_qsv`, `h264_amf`, `h264_vaapi`, `h264_videotoolbox`) with automatic software fallback (`libx264` for MP4/MKV, `libvpx-vp9` + `libopus` for WebM) and native animated GIF export.
-- **Resilient recording pipeline:** Config validation, safe filename prefix sanitization, canonical longest-prefix disk-space verification, atomic recording state transitions with accurate pause-duration tracking, even-dimension scaling, and mid-recording resize normalization.
-- **Studio desktop interface:** Compact floating recording HUD (live timer, FPS, disk file size, pause/resume/stop), countdown overlay, recordings library with preview and lossless FFmpeg stream-copy trimming, dark and light themes, and customizable global shortcuts.
+- **Flexible capture targets:** Full display, individual application window (tracked by stable window ID), or interactive click-and-drag custom screen area overlay with live pixel dimensions and one-click `16:9`, `9:16`, and `1:1` aspect presets.
+- **Constant-memory streaming audio & live pre-record metering:** Multi-format PCM microphone input (`F32`, `I16`, `U16`, `I32`) plus platform system-audio loopback (WASAPI loopback on Windows, PipeWire/PulseAudio monitor source selection on Linux, and CoreAudio loopback/virtual input support on macOS) mixed on a bounded 48 kHz stereo sliding window streamed directly to disk, with live dB level meters active while idle before recording.
+- **Hardware-accelerated FFmpeg encoding & quick profiles:** One-click capture profiles (`Crisp Demo`, `Quick Share`, `Web Clip`, `Snippet GIF`), live FFmpeg encoder probing (`h264_nvenc`, `h264_qsv`, `h264_amf`, `h264_vaapi`, `h264_videotoolbox`) with automatic software fallback (`libx264` for MP4/MKV, `libvpx-vp9` + `libopus` for WebM), and native animated GIF export.
+- **Instant screenshots & file workflow:** One-click and `Ctrl+Shift+S` PNG screenshot capture copied straight to the system clipboard, persisted settings and shortcuts across restarts, native output folder picker, one-click Reveal in Folder, and post-stop toast actions (`Open Folder`, `View in Library`).
+- **System tray & compact mini mode:** Native system tray quick menu, always-on-top compact floating recorder strip, collapsible Advanced settings drawer, recordings library with preview and lossless FFmpeg stream-copy trimming, and dark/light themes.
 
 ## Architecture
 
 | Crate / Directory | Responsibility |
 | --- | --- |
-| `crates/lumaq-core` | Validated `AppConfig`, filename sanitization, disk-space checks, atomic `CoreController` state machine, bounded `CoreEvent` channel, telemetry stats |
-| `crates/lumaq-capture` | Monitor and window enumeration (`xcap`), stable window ID matching, edge-safe region cropping, drift-clamped capture loop |
-| `crates/lumaq-audio` | Disambiguated device enumeration (`cpal`), multi-format PCM conversion and clamping, live RMS dB metering, platform system-audio loopback |
-| `crates/lumaq-encoder` | Live FFmpeg encoder probing, stereo timeline WAV mixing, container-correct MP4/MKV/WebM/GIF encoding, `trim_recording`, unified `RecordingSession` orchestrator |
+| `crates/lumaq-core` | Validated `AppConfig`, atomic `ConfigStore` persistence, filename sanitization, disk-space checks, atomic `CoreController` state machine, bounded `CoreEvent` channel, telemetry stats |
+| `crates/lumaq-capture` | Monitor and window enumeration (`xcap`), stable window ID matching, edge-safe region cropping, single-frame PNG screenshots, drift-clamped capture loop |
+| `crates/lumaq-audio` | Disambiguated device enumeration (`cpal`), multi-format PCM conversion and clamping, live idle and recording RMS dB metering, platform system-audio loopback |
+| `crates/lumaq-encoder` | Live FFmpeg encoder probing, constant-memory streaming disk WAV mixing, container-correct MP4/MKV/WebM/GIF encoding, `trim_recording`, unified `RecordingSession` orchestrator |
 | `crates/lumaq-overlay` | Overflow-safe `Rect` geometry clamping and `GlobalHotkeyBindings` validation |
-| `src-tauri` | Tauri v2 desktop runtime, typed IPC commands, event bridge, global shortcut registration |
+| `src-tauri` | Tauri v2 desktop runtime, native system tray, transparent fullscreen area-selector window, compact mini mode, folder picker/reveal, screenshot-to-clipboard, global shortcuts, typed IPC commands |
 | `src` | React 19 + TypeScript + `@ui-sdk/react` desktop studio interface |
 
 ## Prerequisites
@@ -80,7 +80,7 @@ pnpm build
 | Toggle Webcam | `Ctrl+Shift+C` |
 | Take Screenshot | `Ctrl+Shift+S` |
 
-Shortcuts can be customized inside **Shortcuts & Encoders** in the app header.
+Shortcuts can be customized inside **Shortcuts & Encoders** in the app header and are persisted automatically across restarts.
 
 ## License
 

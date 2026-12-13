@@ -2,7 +2,9 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   AppConfig,
+  AreaRegion,
   AudioDeviceInfo,
+  AudioLevelPayload,
   CoreEvent,
   EncodingSummary,
   GlobalHotkeyBindings,
@@ -11,6 +13,7 @@ import type {
   RecordingFileInfo,
   RecordingState,
   RecordingStats,
+  ScreenshotResult,
   SystemAudioCapability,
   WindowInfo,
 } from "../types/lumaq";
@@ -27,10 +30,19 @@ export interface LumaqBridge {
   getOutputDevices(): Promise<AudioDeviceInfo[]>;
   getSystemAudioCapability(): Promise<SystemAudioCapability>;
   getEncoderCapabilities(): Promise<HardwareEncoderCapabilities>;
+  startAudioMonitor(): Promise<void>;
+  stopAudioMonitor(): Promise<void>;
   startRecording(): Promise<string>;
   pauseRecording(): Promise<void>;
   resumeRecording(): Promise<void>;
   stopRecording(): Promise<EncodingSummary>;
+  takeScreenshot(): Promise<ScreenshotResult>;
+  pickOutputFolder(): Promise<string | null>;
+  revealInFolder(filePath?: string | null): Promise<void>;
+  openAreaSelector(): Promise<void>;
+  completeAreaSelection(region: AreaRegion): Promise<AppConfig>;
+  cancelAreaSelection(): Promise<void>;
+  setCompactMode(compact: boolean): Promise<void>;
   listRecordings(): Promise<RecordingFileInfo[]>;
   trimRecording(
     inputPath: string,
@@ -43,6 +55,16 @@ export interface LumaqBridge {
   resolveMediaUrl(filePath: string): string | null;
   subscribeCoreEvents(listener: (event: CoreEvent) => void): Promise<() => void>;
   subscribeHotkeys(listener: (action: string) => void): Promise<() => void>;
+  subscribeAudioLevels(
+    listener: (levels: AudioLevelPayload) => void,
+  ): Promise<() => void>;
+  subscribeAreaSelected(
+    listener: (config: AppConfig) => void,
+  ): Promise<() => void>;
+  subscribeScreenshotSaved(
+    listener: (result: ScreenshotResult) => void,
+  ): Promise<() => void>;
+  subscribeTrayActions(listener: (action: string) => void): Promise<() => void>;
 }
 
 declare global {
@@ -50,6 +72,9 @@ declare global {
     __TAURI_INTERNALS__?: unknown;
   }
 }
+
+const PREVIEW_CONFIG_STORAGE_KEY = "lumaq.preview.config.v1";
+const PREVIEW_HOTKEYS_STORAGE_KEY = "lumaq.preview.hotkeys.v1";
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
@@ -126,10 +151,21 @@ function createTauriBridge(): LumaqBridge {
       invoke<SystemAudioCapability>("get_system_audio_capability"),
     getEncoderCapabilities: () =>
       invoke<HardwareEncoderCapabilities>("get_encoder_capabilities"),
+    startAudioMonitor: () => invoke<void>("start_audio_monitor"),
+    stopAudioMonitor: () => invoke<void>("stop_audio_monitor"),
     startRecording: () => invoke<string>("start_recording"),
     pauseRecording: () => invoke<void>("pause_recording"),
     resumeRecording: () => invoke<void>("resume_recording"),
     stopRecording: () => invoke<EncodingSummary>("stop_recording"),
+    takeScreenshot: () => invoke<ScreenshotResult>("take_screenshot"),
+    pickOutputFolder: () => invoke<string | null>("pick_output_folder"),
+    revealInFolder: (filePath) =>
+      invoke<void>("reveal_in_folder", { filePath: filePath ?? null }),
+    openAreaSelector: () => invoke<void>("open_area_selector"),
+    completeAreaSelection: (region) =>
+      invoke<AppConfig>("complete_area_selection", { region }),
+    cancelAreaSelection: () => invoke<void>("cancel_area_selection"),
+    setCompactMode: (compact) => invoke<void>("set_compact_mode", { compact }),
     listRecordings: () => invoke<RecordingFileInfo[]>("list_recordings"),
     trimRecording: (inputPath, startSeconds, endSeconds) =>
       invoke<RecordingFileInfo>("trim_recording_file", {
@@ -155,18 +191,80 @@ function createTauriBridge(): LumaqBridge {
       });
       return unlisten;
     },
+    subscribeAudioLevels: async (listener) => {
+      const unlisten = await listen<AudioLevelPayload>(
+        "lumaq://audio-levels",
+        (event) => {
+          listener(event.payload);
+        },
+      );
+      return unlisten;
+    },
+    subscribeAreaSelected: async (listener) => {
+      const unlisten = await listen<AppConfig>(
+        "lumaq://area-selected",
+        (event) => {
+          listener(event.payload);
+        },
+      );
+      return unlisten;
+    },
+    subscribeScreenshotSaved: async (listener) => {
+      const unlisten = await listen<ScreenshotResult>(
+        "lumaq://screenshot-saved",
+        (event) => {
+          listener(event.payload);
+        },
+      );
+      return unlisten;
+    },
+    subscribeTrayActions: async (listener) => {
+      const unlisten = await listen<string>("lumaq://tray-action", (event) => {
+        listener(event.payload);
+      });
+      return unlisten;
+    },
   };
 }
 
 export interface PreviewBridgeOptions {
   ffmpegInstalled?: boolean;
   initialRecordings?: RecordingFileInfo[];
+  persistToStorage?: boolean;
+}
+
+function loadStoredJson<T>(key: string, fallback: T): T {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) {
+      return fallback;
+    }
+    const raw = window.localStorage.getItem(key);
+    if (!raw) {
+      return fallback;
+    }
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveStoredJson(key: string, value: unknown): void {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    }
+  } catch {
+    return;
+  }
 }
 
 export function createPreviewBridge(
   options: PreviewBridgeOptions = {},
 ): LumaqBridge {
-  let config = createDefaultConfig();
+  const persist = options.persistToStorage ?? false;
+  let config = persist
+    ? loadStoredJson(PREVIEW_CONFIG_STORAGE_KEY, createDefaultConfig())
+    : createDefaultConfig();
   let state: RecordingState = { status: "idle" };
   let stats: RecordingStats = {
     elapsedSeconds: 0,
@@ -178,12 +276,19 @@ export function createPreviewBridge(
     systemDb: -60,
     diskFreeMb: 128_400,
   };
-  let hotkeys: GlobalHotkeyBindings = {
-    toggleRecord: "Ctrl+Shift+R",
-    togglePause: "Ctrl+Shift+P",
-    toggleWebcam: "Ctrl+Shift+C",
-    takeScreenshot: "Ctrl+Shift+S",
-  };
+  let hotkeys: GlobalHotkeyBindings = persist
+    ? loadStoredJson(PREVIEW_HOTKEYS_STORAGE_KEY, {
+        toggleRecord: "Ctrl+Shift+R",
+        togglePause: "Ctrl+Shift+P",
+        toggleWebcam: "Ctrl+Shift+C",
+        takeScreenshot: "Ctrl+Shift+S",
+      })
+    : {
+        toggleRecord: "Ctrl+Shift+R",
+        togglePause: "Ctrl+Shift+P",
+        toggleWebcam: "Ctrl+Shift+C",
+        takeScreenshot: "Ctrl+Shift+S",
+      };
 
   let recordings: RecordingFileInfo[] = options.initialRecordings ?? [
     {
@@ -216,7 +321,13 @@ export function createPreviewBridge(
   };
 
   const listeners = new Set<(event: CoreEvent) => void>();
+  const audioListeners = new Set<(levels: AudioLevelPayload) => void>();
+  const areaListeners = new Set<(nextConfig: AppConfig) => void>();
+  const screenshotListeners = new Set<(result: ScreenshotResult) => void>();
+  const trayListeners = new Set<(action: string) => void>();
   let ticker: ReturnType<typeof setInterval> | null = null;
+  let monitorTicker: ReturnType<typeof setInterval> | null = null;
+  let folderPickCount = 0;
 
   const emit = (event: CoreEvent) => {
     for (const fn of listeners) {
@@ -231,11 +342,21 @@ export function createPreviewBridge(
     }
   };
 
+  const stopMonitorTicker = () => {
+    if (monitorTicker !== null) {
+      clearInterval(monitorTicker);
+      monitorTicker = null;
+    }
+  };
+
   return {
     isDesktop: false,
     getConfig: async () => structuredClone(config),
     updateConfig: async (next) => {
       config = structuredClone(next);
+      if (persist) {
+        saveStoredJson(PREVIEW_CONFIG_STORAGE_KEY, config);
+      }
       return structuredClone(config);
     },
     getState: async () => state,
@@ -243,7 +364,7 @@ export function createPreviewBridge(
     getMonitors: async () => [
       {
         id: 0,
-        name: "Display 1 (Studio 27\")",
+        name: 'Display 1 (Studio 27")',
         width: 2560,
         height: 1440,
         isPrimary: true,
@@ -318,6 +439,31 @@ export function createPreviewBridge(
       reason: null,
     }),
     getEncoderCapabilities: async () => ({ ...capabilities }),
+    startAudioMonitor: async () => {
+      stopMonitorTicker();
+      monitorTicker = setInterval(() => {
+        if (state.status === "recording" || state.status === "paused") {
+          return;
+        }
+        const now = Date.now();
+        const micDb = config.audio.micEnabled
+          ? -30 + Math.sin(now / 210) * 11 * config.audio.micVolume
+          : -60;
+        const systemDb = config.audio.systemAudioEnabled
+          ? -34 + Math.cos(now / 290) * 9 * config.audio.systemVolume
+          : -60;
+        const payload: AudioLevelPayload = {
+          micDb: Math.max(-60, Math.min(0, micDb)),
+          systemDb: Math.max(-60, Math.min(0, systemDb)),
+        };
+        for (const fn of audioListeners) {
+          fn(payload);
+        }
+      }, 180);
+    },
+    stopAudioMonitor: async () => {
+      stopMonitorTicker();
+    },
     startRecording: async () => {
       if (config.output.format !== "gif" && !capabilities.ffmpegInstalled) {
         throw new Error("ffmpeg executable not found on PATH");
@@ -428,6 +574,57 @@ export function createPreviewBridge(
         hasAudio: config.audio.micEnabled || config.audio.systemAudioEnabled,
       };
     },
+    takeScreenshot: async () => {
+      const stamp = new Date()
+        .toISOString()
+        .replace(/[-:T]/g, "")
+        .slice(0, 14);
+      const path = `${config.output.outputDir}/${config.output.filenamePrefix}_shot_${stamp}.png`;
+      const result: ScreenshotResult = { path, copiedToClipboard: true };
+      for (const fn of screenshotListeners) {
+        fn(result);
+      }
+      return result;
+    },
+    pickOutputFolder: async () => {
+      const candidates = [
+        "./recordings/Demos",
+        "./recordings/Captures",
+        "./recordings",
+      ];
+      const nextDir = candidates[folderPickCount % candidates.length] ?? "./recordings";
+      folderPickCount += 1;
+      config = {
+        ...config,
+        output: { ...config.output, outputDir: nextDir },
+      };
+      if (persist) {
+        saveStoredJson(PREVIEW_CONFIG_STORAGE_KEY, config);
+      }
+      return nextDir;
+    },
+    revealInFolder: async () => {},
+    openAreaSelector: async () => {},
+    completeAreaSelection: async (region) => {
+      config = {
+        ...config,
+        target: {
+          ...config.target,
+          mode: "area",
+          region: { ...region },
+        },
+      };
+      if (persist) {
+        saveStoredJson(PREVIEW_CONFIG_STORAGE_KEY, config);
+      }
+      const cloned = structuredClone(config);
+      for (const fn of areaListeners) {
+        fn(cloned);
+      }
+      return cloned;
+    },
+    cancelAreaSelection: async () => {},
+    setCompactMode: async () => {},
     listRecordings: async () => [...recordings],
     trimRecording: async (inputPath, startSeconds, endSeconds) => {
       if (endSeconds <= startSeconds || startSeconds < 0) {
@@ -442,7 +639,10 @@ export function createPreviewBridge(
       const trimmed: RecordingFileInfo = {
         name: trimmedName,
         path: `${config.output.outputDir}/${trimmedName}`,
-        sizeBytes: Math.max(64_000, Math.round((existing?.sizeBytes ?? 180_000) * 0.5)),
+        sizeBytes: Math.max(
+          64_000,
+          Math.round((existing?.sizeBytes ?? 180_000) * 0.5),
+        ),
         modifiedMs: Date.now(),
         format: ext,
       };
@@ -462,6 +662,9 @@ export function createPreviewBridge(
         throw new Error("Hotkey bindings must be unique.");
       }
       hotkeys = { ...bindings };
+      if (persist) {
+        saveStoredJson(PREVIEW_HOTKEYS_STORAGE_KEY, hotkeys);
+      }
       return { ...hotkeys };
     },
     resolveMediaUrl: () => null,
@@ -472,9 +675,35 @@ export function createPreviewBridge(
       };
     },
     subscribeHotkeys: async () => () => {},
+    subscribeAudioLevels: async (listener) => {
+      audioListeners.add(listener);
+      return () => {
+        audioListeners.delete(listener);
+      };
+    },
+    subscribeAreaSelected: async (listener) => {
+      areaListeners.add(listener);
+      return () => {
+        areaListeners.delete(listener);
+      };
+    },
+    subscribeScreenshotSaved: async (listener) => {
+      screenshotListeners.add(listener);
+      return () => {
+        screenshotListeners.delete(listener);
+      };
+    },
+    subscribeTrayActions: async (listener) => {
+      trayListeners.add(listener);
+      return () => {
+        trayListeners.delete(listener);
+      };
+    },
   };
 }
 
 export function createDefaultBridge(): LumaqBridge {
-  return isTauriRuntime() ? createTauriBridge() : createPreviewBridge();
+  return isTauriRuntime()
+    ? createTauriBridge()
+    : createPreviewBridge({ persistToStorage: true });
 }

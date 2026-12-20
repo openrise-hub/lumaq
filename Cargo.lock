@@ -2479,7 +2479,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lumaq-audio"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpal",
  "crossbeam-channel",
@@ -2492,7 +2492,7 @@ dependencies = [
 
 [[package]]
 name = "lumaq-capture"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "crossbeam-channel",
@@ -2507,7 +2507,7 @@ dependencies = [
 
 [[package]]
 name = "lumaq-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "crossbeam-channel",
@@ -2522,7 +2522,7 @@ dependencies = [
 
 [[package]]
 name = "lumaq-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "lumaq-audio",
@@ -2545,7 +2545,7 @@ dependencies = [
 
 [[package]]
 name = "lumaq-encoder"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "crossbeam-channel",
@@ -2562,7 +2562,7 @@ dependencies = [
 
 [[package]]
 name = "lumaq-overlay"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "lumaq-core",
  "serde",

@@ -7,6 +7,8 @@ use xcap::{Monitor, Window};
 pub struct MonitorInfo {
     pub id: usize,
     pub name: String,
+    pub x: i32,
+    pub y: i32,
     pub width: u32,
     pub height: u32,
     pub is_primary: bool,
@@ -57,6 +59,8 @@ pub fn list_monitors() -> Vec<MonitorInfo> {
             vec![MonitorInfo {
                 id: 0,
                 name: "Primary Display".to_string(),
+                x: 0,
+                y: 0,
                 width: 1920,
                 height: 1080,
                 is_primary: true,
@@ -68,6 +72,8 @@ pub fn list_monitors() -> Vec<MonitorInfo> {
 
 fn monitor_to_info(id: usize, monitor: &Monitor) -> Option<MonitorInfo> {
     let name = monitor.name().ok()?;
+    let x = monitor.x().unwrap_or(0);
+    let y = monitor.y().unwrap_or(0);
     let width = monitor.width().ok()?;
     let height = monitor.height().ok()?;
     let is_primary = monitor.is_primary().unwrap_or(false);
@@ -76,6 +82,8 @@ fn monitor_to_info(id: usize, monitor: &Monitor) -> Option<MonitorInfo> {
     Some(MonitorInfo {
         id,
         name,
+        x,
+        y,
         width,
         height,
         is_primary,

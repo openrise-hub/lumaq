@@ -88,9 +88,12 @@ fn handle_tray_menu_event(app: &AppHandle, menu_id: &str) {
             let _ = app.emit("lumaq://hotkey", "takeScreenshot");
         }
         ID_SELECT_AREA => {
-            if let Err(err) = open_area_selector_window(app) {
-                warn!("Failed to open area selector from tray: {err}");
-            }
+            let handle = app.clone();
+            let _task = tauri::async_runtime::spawn(async move {
+                if let Err(err) = open_area_selector_window(handle).await {
+                    warn!("Failed to open area selector from tray: {err}");
+                }
+            });
         }
         ID_TOGGLE_MINI => {
             show_main_window(app);

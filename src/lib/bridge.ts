@@ -2,7 +2,9 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   AppConfig,
+  AreaOverlayContext,
   AreaRegion,
+  AreaSelectionPayload,
   AudioDeviceInfo,
   AudioLevelPayload,
   CoreEvent,
@@ -20,6 +22,7 @@ import type {
 
 export interface LumaqBridge {
   isDesktop: boolean;
+  getAreaOverlayContext(): Promise<AreaOverlayContext | null>;
   getConfig(): Promise<AppConfig>;
   updateConfig(config: AppConfig): Promise<AppConfig>;
   getState(): Promise<RecordingState>;
@@ -40,7 +43,10 @@ export interface LumaqBridge {
   pickOutputFolder(): Promise<string | null>;
   revealInFolder(filePath?: string | null): Promise<void>;
   openAreaSelector(): Promise<void>;
-  completeAreaSelection(region: AreaRegion): Promise<AppConfig>;
+  completeAreaSelection(
+    region: AreaRegion,
+    startImmediately?: boolean,
+  ): Promise<AppConfig>;
   cancelAreaSelection(): Promise<void>;
   setCompactMode(compact: boolean): Promise<void>;
   listRecordings(): Promise<RecordingFileInfo[]>;
@@ -59,7 +65,7 @@ export interface LumaqBridge {
     listener: (levels: AudioLevelPayload) => void,
   ): Promise<() => void>;
   subscribeAreaSelected(
-    listener: (config: AppConfig) => void,
+    listener: (payload: AreaSelectionPayload) => void,
   ): Promise<() => void>;
   subscribeScreenshotSaved(
     listener: (result: ScreenshotResult) => void,
@@ -139,6 +145,8 @@ export function createDefaultConfig(): AppConfig {
 function createTauriBridge(): LumaqBridge {
   return {
     isDesktop: true,
+    getAreaOverlayContext: () =>
+      invoke<AreaOverlayContext | null>("get_area_overlay_context"),
     getConfig: () => invoke<AppConfig>("get_config"),
     updateConfig: (config) => invoke<AppConfig>("update_config", { config }),
     getState: () => invoke<RecordingState>("get_state"),
@@ -162,8 +170,11 @@ function createTauriBridge(): LumaqBridge {
     revealInFolder: (filePath) =>
       invoke<void>("reveal_in_folder", { filePath: filePath ?? null }),
     openAreaSelector: () => invoke<void>("open_area_selector"),
-    completeAreaSelection: (region) =>
-      invoke<AppConfig>("complete_area_selection", { region }),
+    completeAreaSelection: (region, startImmediately) =>
+      invoke<AppConfig>("complete_area_selection", {
+        region,
+        startImmediately: startImmediately ?? false,
+      }),
     cancelAreaSelection: () => invoke<void>("cancel_area_selection"),
     setCompactMode: (compact) => invoke<void>("set_compact_mode", { compact }),
     listRecordings: () => invoke<RecordingFileInfo[]>("list_recordings"),
@@ -201,7 +212,7 @@ function createTauriBridge(): LumaqBridge {
       return unlisten;
     },
     subscribeAreaSelected: async (listener) => {
-      const unlisten = await listen<AppConfig>(
+      const unlisten = await listen<AreaSelectionPayload>(
         "lumaq://area-selected",
         (event) => {
           listener(event.payload);
@@ -322,7 +333,7 @@ export function createPreviewBridge(
 
   const listeners = new Set<(event: CoreEvent) => void>();
   const audioListeners = new Set<(levels: AudioLevelPayload) => void>();
-  const areaListeners = new Set<(nextConfig: AppConfig) => void>();
+  const areaListeners = new Set<(payload: AreaSelectionPayload) => void>();
   const screenshotListeners = new Set<(result: ScreenshotResult) => void>();
   const trayListeners = new Set<(action: string) => void>();
   let ticker: ReturnType<typeof setInterval> | null = null;
@@ -351,6 +362,13 @@ export function createPreviewBridge(
 
   return {
     isDesktop: false,
+    getAreaOverlayContext: async () => ({
+      monitorIndex: config.target.monitorIndex,
+      monitorWidth: 2560,
+      monitorHeight: 1440,
+      backdropPath: null,
+      initialRegion: config.target.region,
+    }),
     getConfig: async () => structuredClone(config),
     updateConfig: async (next) => {
       config = structuredClone(next);
@@ -365,6 +383,8 @@ export function createPreviewBridge(
       {
         id: 0,
         name: 'Display 1 (Studio 27")',
+        x: 0,
+        y: 0,
         width: 2560,
         height: 1440,
         isPrimary: true,
@@ -373,6 +393,8 @@ export function createPreviewBridge(
       {
         id: 1,
         name: "Display 2 (Reference 1080p)",
+        x: 2560,
+        y: 0,
         width: 1920,
         height: 1080,
         isPrimary: false,
@@ -459,7 +481,7 @@ export function createPreviewBridge(
         for (const fn of audioListeners) {
           fn(payload);
         }
-      }, 180);
+      }, 240);
     },
     stopAudioMonitor: async () => {
       stopMonitorTicker();
@@ -592,7 +614,8 @@ export function createPreviewBridge(
         "./recordings/Captures",
         "./recordings",
       ];
-      const nextDir = candidates[folderPickCount % candidates.length] ?? "./recordings";
+      const nextDir =
+        candidates[folderPickCount % candidates.length] ?? "./recordings";
       folderPickCount += 1;
       config = {
         ...config,
@@ -605,7 +628,7 @@ export function createPreviewBridge(
     },
     revealInFolder: async () => {},
     openAreaSelector: async () => {},
-    completeAreaSelection: async (region) => {
+    completeAreaSelection: async (region, startImmediately) => {
       config = {
         ...config,
         target: {
@@ -619,7 +642,10 @@ export function createPreviewBridge(
       }
       const cloned = structuredClone(config);
       for (const fn of areaListeners) {
-        fn(cloned);
+        fn({
+          config: cloned,
+          startImmediately: startImmediately ?? false,
+        });
       }
       return cloned;
     },

@@ -8,32 +8,28 @@ import { createPreviewBridge } from "./lib/bridge";
 const agent = createAgent();
 
 describe("Lumaq Studio", () => {
-  it("switches capture modes, opens screen area selector, and validates filename prefix inside Advanced settings", async () => {
+  it("opens on-screen area selector directly on click, switches to window mode, and validates filename prefix in Settings", async () => {
     const user = userEvent.setup();
     render(<App bridge={createPreviewBridge()} />);
 
     await screen.findByText('Display 1 (Studio 27")');
 
-    await user.click(screen.getByRole("radio", { name: /Custom Area/i }));
-    expect(screen.getByLabelText("Visual Bounds Preview")).toBeTruthy();
-
-    await user.click(screen.getByRole("button", { name: /Drag on Screen/i }));
+    await user.click(screen.getByRole("button", { name: /Select Area/i }));
     await screen.findByRole("dialog", { name: "Screen area selector" });
     await user.click(screen.getByRole("button", { name: "1:1" }));
-    await user.click(screen.getByRole("button", { name: /Confirm Area/i }));
+    await user.click(screen.getByRole("button", { name: /Use Area/i }));
     await waitFor(() => {
       expect(
         screen.queryByRole("dialog", { name: "Screen area selector" }),
       ).toBeNull();
     });
+    expect(screen.getByText("On-screen region")).toBeTruthy();
 
-    await user.click(screen.getByRole("radio", { name: /Window/i }));
-    expect(screen.getByText("Target window")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /Window/i }));
+    expect(screen.getByText("lumaq - Visual Studio Code (1440x900)")).toBeTruthy();
 
-    await user.click(
-      screen.getByRole("button", { name: /Advanced settings/i }),
-    );
-    const prefixInput = screen.getByLabelText("Filename prefix");
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    const prefixInput = await screen.findByLabelText("Filename prefix");
     await user.clear(prefixInput);
     await user.type(prefixInput, "../bad");
     expect(
@@ -41,6 +37,9 @@ describe("Lumaq Studio", () => {
         "Prefix cannot contain path separators, '..', or reserved characters.",
       ).length,
     ).toBeGreaterThanOrEqual(1);
+    await user.click(
+      screen.getByRole("button", { name: "Close settings dialog" }),
+    );
     expect(
       screen.getByRole("button", { name: /Start Recording/i }).hasAttribute(
         "disabled",
@@ -48,7 +47,7 @@ describe("Lumaq Studio", () => {
     ).toBe(true);
   });
 
-  it("applies one-click capture profiles, changes output folder, takes screenshot, and toggles mini mode", async () => {
+  it("changes folder in Settings, takes screenshot, and toggles mini mode", async () => {
     const user = userEvent.setup();
     const bridge = createPreviewBridge();
     const revealSpy = vi.spyOn(bridge, "revealInFolder");
@@ -57,14 +56,9 @@ describe("Lumaq Studio", () => {
     render(<App bridge={bridge} />);
     await screen.findByText('Display 1 (Studio 27")');
 
-    await user.click(screen.getByRole("button", { name: /Snippet GIF/i }));
-    const afterProfile = await bridge.getConfig();
-    expect(afterProfile.output.format).toBe("gif");
-    expect(afterProfile.video.fps).toBe(15);
-    expect(afterProfile.video.scaleFactor).toBe(0.5);
-
+    await user.click(screen.getByRole("button", { name: "Settings" }));
     await user.click(
-      screen.getByRole("button", { name: "Choose output folder" }),
+      await screen.findByRole("button", { name: "Choose output folder" }),
     );
     await screen.findAllByText("./recordings/Demos");
 
@@ -72,6 +66,10 @@ describe("Lumaq Studio", () => {
       screen.getByRole("button", { name: "Reveal output folder" }),
     );
     expect(revealSpy).toHaveBeenCalledWith(null);
+
+    await user.click(
+      screen.getByRole("button", { name: "Close settings dialog" }),
+    );
 
     await user.click(screen.getByRole("button", { name: "Take screenshot" }));
     await screen.findByText("Screenshot saved");
@@ -151,7 +149,7 @@ describe("Lumaq Studio", () => {
     ).toBe(true);
   });
 
-  it("exposes named controls to ui-sdk agent bridge including Advanced settings collapsible", async () => {
+  it("exposes named controls to ui-sdk agent bridge", async () => {
     render(<App bridge={createPreviewBridge()} />);
     await screen.findByText('Display 1 (Studio 27")');
     await act(async () => {
@@ -175,29 +173,17 @@ describe("Lumaq Studio", () => {
 
     const labels = components.map((entry) => entry.label);
     for (const expected of [
-      "Capture mode",
-      "Advanced settings",
-      "Choose output folder",
+      "Capture preset",
       "Take screenshot",
+      "Settings",
       "Start Recording",
     ]) {
       expect(labels, `${expected} missing from snapshot`).toContain(expected);
     }
 
-    const openResult = await agent.act({
-      steps: [{ ref: "Advanced settings", action: "toggle" }],
+    const result = await agent.act({
+      steps: [{ ref: "Capture preset", action: "setValue", args: ["GIF (15p)"] }],
     });
-    expect(openResult.ok, openResult.error?.message).toBe(true);
-
-    const advancedResult = await agent.act({
-      steps: [
-        { ref: "Output format", action: "setValue", args: ["WebM"] },
-        { ref: "Filename prefix", action: "setValue", args: ["Studio_Take"] },
-      ],
-    });
-    expect(advancedResult.ok, advancedResult.error?.message).toBe(true);
-    expect(
-      (screen.getByLabelText("Filename prefix") as HTMLInputElement).value,
-    ).toBe("Studio_Take");
+    expect(result.ok, result.error?.message).toBe(true);
   });
 });

@@ -28,6 +28,19 @@ export interface AreaRegion {
   height: number;
 }
 
+export interface AreaOverlayContext {
+  monitorIndex: number;
+  monitorWidth: number;
+  monitorHeight: number;
+  backdropPath: string | null;
+  initialRegion: AreaRegion | null;
+}
+
+export interface AreaSelectionPayload {
+  config: AppConfig;
+  startImmediately: boolean;
+}
+
 export interface TargetSelection {
   mode: CaptureMode;
   monitorIndex: number;
@@ -144,6 +157,8 @@ export interface ScreenshotResult {
 export interface MonitorInfo {
   id: number;
   name: string;
+  x: number;
+  y: number;
   width: number;
   height: number;
   isPrimary: boolean;

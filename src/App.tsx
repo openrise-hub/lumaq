@@ -12,9 +12,7 @@ import {
 import {
   AlertTriangleIcon,
   CameraIcon,
-  CircleDotIcon,
   FilmIcon,
-  HardDriveIcon,
   Minimize2Icon,
   MoonIcon,
   SlidersHorizontalIcon,
@@ -22,14 +20,12 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AreaSelectorOverlay } from "./components/AreaSelectorOverlay";
-import { AudioMixerPanel } from "./components/AudioMixerPanel";
+import { CaptureBar } from "./components/CaptureBar";
 import { LibraryPanel } from "./components/LibraryPanel";
 import { LumaqLogo } from "./components/LumaqLogo";
 import { MiniRecorderBar } from "./components/MiniRecorderBar";
-import { OutputPanel } from "./components/OutputPanel";
 import { RecordingHud } from "./components/RecordingHud";
-import { ShortcutsDialog } from "./components/ShortcutsDialog";
-import { SourcePanel } from "./components/SourcePanel";
+import { SettingsDialog } from "./components/SettingsDialog";
 import {
   createDefaultBridge,
   createDefaultConfig,
@@ -227,6 +223,80 @@ export function App({ bridge: providedBridge }: AppProps) {
     [bridge],
   );
 
+  const startCaptureWithConfig = useCallback(
+    async (targetConfig: AppConfig) => {
+      setBannerError(null);
+      try {
+        await bridge.updateConfig(targetConfig);
+        await bridge.startRecording();
+        toaster("Recording started", {
+          description: `${targetConfig.output.format.toUpperCase()} at ${targetConfig.video.fps} FPS`,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setBannerError(msg);
+        toaster("Unable to start recording", { description: msg });
+      }
+    },
+    [bridge, toaster],
+  );
+
+  const cancelCountdown = useCallback(() => {
+    if (countdownTimerRef.current !== null) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    setCountdownRemaining(null);
+  }, []);
+
+  const handleStartRequest = useCallback(
+    (overrideConfig?: AppConfig) => {
+      const activeConfig = overrideConfig ?? config;
+      const prefixError = validateFilenamePrefix(
+        activeConfig.output.filenamePrefix,
+      );
+      if (prefixError) {
+        setBannerError(prefixError);
+        return;
+      }
+
+      if (
+        activeConfig.output.format !== "gif" &&
+        !capabilities.ffmpegInstalled
+      ) {
+        setBannerError(
+          "FFmpeg is required for MP4, MKV, and WebM recording. Install FFmpeg or switch format to GIF.",
+        );
+        return;
+      }
+
+      const seconds = activeConfig.output.countdownSeconds;
+      if (seconds <= 0) {
+        void startCaptureWithConfig(activeConfig);
+        return;
+      }
+
+      cancelCountdown();
+      let remaining = seconds;
+      setCountdownRemaining(remaining);
+      countdownTimerRef.current = setInterval(() => {
+        remaining -= 1;
+        if (remaining <= 0) {
+          cancelCountdown();
+          void startCaptureWithConfig(activeConfig);
+        } else {
+          setCountdownRemaining(remaining);
+        }
+      }, 1000);
+    },
+    [
+      capabilities.ffmpegInstalled,
+      cancelCountdown,
+      config,
+      startCaptureWithConfig,
+    ],
+  );
+
   const handleOpenAreaSelector = useCallback(() => {
     if (bridge.isDesktop) {
       void bridge.openAreaSelector().catch((err) => {
@@ -238,84 +308,28 @@ export function App({ bridge: providedBridge }: AppProps) {
   }, [bridge]);
 
   const handleCompletePreviewArea = useCallback(
-    async (region: AreaRegion) => {
+    async (region: AreaRegion, startImmediately: boolean) => {
       setPreviewAreaOverlayOpen(false);
       try {
-        const updated = await bridge.completeAreaSelection(region);
+        const updated = await bridge.completeAreaSelection(
+          region,
+          startImmediately,
+        );
         setConfig(updated);
-        toaster("Capture area updated", {
-          description: `${region.width} x ${region.height} at (${region.x}, ${region.y})`,
-        });
+        if (startImmediately) {
+          handleToggleCompactMode(true);
+          handleStartRequest(updated);
+        } else {
+          toaster("Capture area updated", {
+            description: `${region.width} x ${region.height}`,
+          });
+        }
       } catch (err) {
         setBannerError(err instanceof Error ? err.message : String(err));
       }
     },
-    [bridge, toaster],
+    [bridge, handleStartRequest, handleToggleCompactMode, toaster],
   );
-
-  const startCaptureNow = useCallback(async () => {
-    setBannerError(null);
-    try {
-      await bridge.updateConfig(config);
-      await bridge.startRecording();
-      toaster("Recording started", {
-        description: `${config.output.format.toUpperCase()} at ${config.video.fps} FPS`,
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setBannerError(msg);
-      toaster("Unable to start recording", { description: msg });
-    }
-  }, [bridge, config, toaster]);
-
-  const cancelCountdown = useCallback(() => {
-    if (countdownTimerRef.current !== null) {
-      clearInterval(countdownTimerRef.current);
-      countdownTimerRef.current = null;
-    }
-    setCountdownRemaining(null);
-  }, []);
-
-  const handleStartRequest = useCallback(() => {
-    const prefixError = validateFilenamePrefix(config.output.filenamePrefix);
-    if (prefixError) {
-      setBannerError(prefixError);
-      return;
-    }
-
-    if (config.output.format !== "gif" && !capabilities.ffmpegInstalled) {
-      setBannerError(
-        "FFmpeg is required for MP4, MKV, and WebM recording. Install FFmpeg or switch format to GIF.",
-      );
-      return;
-    }
-
-    const seconds = config.output.countdownSeconds;
-    if (seconds <= 0) {
-      void startCaptureNow();
-      return;
-    }
-
-    cancelCountdown();
-    let remaining = seconds;
-    setCountdownRemaining(remaining);
-    countdownTimerRef.current = setInterval(() => {
-      remaining -= 1;
-      if (remaining <= 0) {
-        cancelCountdown();
-        void startCaptureNow();
-      } else {
-        setCountdownRemaining(remaining);
-      }
-    }, 1000);
-  }, [
-    capabilities.ffmpegInstalled,
-    cancelCountdown,
-    config.output.countdownSeconds,
-    config.output.filenamePrefix,
-    config.output.format,
-    startCaptureNow,
-  ]);
 
   const handlePause = useCallback(async () => {
     try {
@@ -391,12 +405,15 @@ export function App({ bridge: providedBridge }: AppProps) {
       });
 
     void bridge
-      .subscribeAreaSelected((updatedConfig) => {
-        setConfig(updatedConfig);
-        if (updatedConfig.target.region) {
-          const r = updatedConfig.target.region;
+      .subscribeAreaSelected((payload) => {
+        setConfig(payload.config);
+        if (payload.startImmediately) {
+          setCompactMode(true);
+          handleStartRequest(payload.config);
+        } else if (payload.config.target.region) {
+          const r = payload.config.target.region;
           toaster("Capture area updated", {
-            description: `${r.width} x ${r.height} at (${r.x}, ${r.y})`,
+            description: `${r.width} x ${r.height}`,
           });
         }
       })
@@ -576,7 +593,9 @@ export function App({ bridge: providedBridge }: AppProps) {
       initialRegion={
         config.target.region ?? { x: 120, y: 80, width: 1280, height: 720 }
       }
-      onConfirm={(region) => void handleCompletePreviewArea(region)}
+      onConfirm={(region, startImmediately) =>
+        void handleCompletePreviewArea(region, startImmediately)
+      }
       onCancel={() => setPreviewAreaOverlayOpen(false)}
     />
   ) : null;
@@ -588,7 +607,7 @@ export function App({ bridge: providedBridge }: AppProps) {
           state={state}
           stats={stats}
           recordDisabled={prefixInvalid || ffmpegMissingForFormat}
-          onStart={handleStartRequest}
+          onStart={() => handleStartRequest()}
           onPause={() => void handlePause()}
           onResume={() => void handleResume()}
           onStop={() => void handleStop()}
@@ -627,10 +646,10 @@ export function App({ bridge: providedBridge }: AppProps) {
         data-tauri-drag-region
         className="sticky top-0 z-20 border-b border-[var(--surface-border)] bg-[var(--surface-panel)]/95 backdrop-blur-xs"
       >
-        <div className="max-w-5xl mx-auto px-4 h-13 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+        <div className="max-w-4xl mx-auto px-4 h-12 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
             <LumaqLogo
-              size={26}
+              size={24}
               status={
                 state.status === "recording"
                   ? "recording"
@@ -656,14 +675,13 @@ export function App({ bridge: providedBridge }: AppProps) {
             </TabsTab>
           </TabsList>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <Button
               onClick={() => void handleTakeScreenshot()}
               aria-label="Take screenshot"
-              className="!h-8 !px-2.5 inline-flex items-center gap-1.5 text-xs"
+              className="!h-8 !w-8 !p-0 inline-flex items-center justify-center"
             >
               <CameraIcon className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Screenshot</span>
             </Button>
 
             <Button
@@ -674,9 +692,17 @@ export function App({ bridge: providedBridge }: AppProps) {
               <Minimize2Icon className="w-3.5 h-3.5" aria-hidden="true" />
             </Button>
 
-            <ShortcutsDialog
+            <SettingsDialog
+              config={config}
+              inputDevices={inputDevices}
+              outputDevices={outputDevices}
+              systemCapability={systemCapability}
               hotkeys={hotkeys}
               capabilities={capabilities}
+              disabled={isActiveRecording}
+              onConfigChange={handleConfigChange}
+              onPickOutputFolder={() => void handlePickOutputFolder()}
+              onRevealOutputFolder={() => void handleRevealInFolder()}
               onSaveHotkeys={async (next) => {
                 const saved = await bridge.updateHotkeys(next);
                 setHotkeys(saved);
@@ -714,11 +740,11 @@ export function App({ bridge: providedBridge }: AppProps) {
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 py-5 flex flex-col gap-4 pb-24">
+      <main className="flex-1 w-full max-w-4xl mx-auto px-4 py-6 flex flex-col justify-center gap-4 pb-20">
         {!capabilities.ffmpegInstalled && (
           <div
             role="alert"
-            className="max-w-[780px] mx-auto w-full studio-card px-4 py-3 border-[var(--accent-warn)] flex flex-wrap items-center justify-between gap-3"
+            className="max-w-[680px] mx-auto w-full studio-card px-4 py-3 border-[var(--accent-warn)] flex flex-wrap items-center justify-between gap-3"
           >
             <div className="flex items-center gap-2.5">
               <AlertTriangleIcon
@@ -750,7 +776,7 @@ export function App({ bridge: providedBridge }: AppProps) {
         {bannerError && (
           <div
             role="alert"
-            className="max-w-[780px] mx-auto w-full studio-card px-4 py-2.5 border-[var(--accent-record)] flex items-center justify-between gap-3 text-xs"
+            className="max-w-[680px] mx-auto w-full studio-card px-4 py-2.5 border-[var(--accent-record)] flex items-center justify-between gap-3 text-xs"
           >
             <span className="text-[var(--accent-record)] font-medium">
               {bannerError}
@@ -765,76 +791,29 @@ export function App({ bridge: providedBridge }: AppProps) {
         )}
 
         <TabsPanel value="studio">
-          <div className="max-w-[780px] mx-auto w-full studio-card overflow-hidden">
-            <SourcePanel
-              target={config.target}
-              monitors={monitors}
-              windows={windows}
-              disabled={isActiveRecording}
-              onTargetChange={(target) =>
-                handleConfigChange({ ...config, target })
-              }
-              onRefreshTargets={async () => {
-                const [mons, wins] = await Promise.all([
-                  bridge.getMonitors(),
-                  bridge.getWindows(),
-                ]);
-                setMonitors(mons);
-                setWindows(wins);
-              }}
-              onOpenAreaSelector={handleOpenAreaSelector}
-            />
-
-            <AudioMixerPanel
-              audio={config.audio}
-              inputDevices={inputDevices}
-              outputDevices={outputDevices}
-              systemCapability={systemCapability}
-              micDb={displayMicDb}
-              systemDb={displaySystemDb}
-              disabled={isActiveRecording}
-              onAudioChange={(audio) =>
-                handleConfigChange({ ...config, audio })
-              }
-            />
-
-            <OutputPanel
-              config={config}
-              capabilities={capabilities}
-              disabled={isActiveRecording}
-              onConfigChange={handleConfigChange}
-              onPickOutputFolder={() => void handlePickOutputFolder()}
-              onRevealOutputFolder={() => void handleRevealInFolder()}
-            />
-
-            <div className="studio-divider px-4 py-3 bg-[var(--surface-elevated)]/55 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-[11px] text-[var(--text-secondary)] tabular-nums">
-                <span>
-                  {config.output.format.toUpperCase()} {config.video.fps} FPS
-                </span>
-                <span aria-hidden="true">|</span>
-                <span className="inline-flex items-center gap-1">
-                  <HardDriveIcon className="w-3 h-3" aria-hidden="true" />
-                  {stats.diskFreeMb > 0
-                    ? `${Math.round(stats.diskFreeMb / 1024)} GB free`
-                    : "Ready"}
-                </span>
-                <span aria-hidden="true">|</span>
-                <span>{hotkeys.toggleRecord}</span>
-              </div>
-
-              {!isActiveRecording && (
-                <Button
-                  className="record-cta inline-flex items-center gap-2 text-xs"
-                  disabled={prefixInvalid || ffmpegMissingForFormat}
-                  onClick={handleStartRequest}
-                >
-                  <CircleDotIcon className="w-4 h-4" aria-hidden="true" />
-                  Start Recording
-                </Button>
-              )}
-            </div>
-          </div>
+          <CaptureBar
+            config={config}
+            monitors={monitors}
+            windows={windows}
+            systemCapability={systemCapability}
+            micDb={displayMicDb}
+            systemDb={displaySystemDb}
+            disabled={isActiveRecording}
+            recordDisabled={
+              isActiveRecording || prefixInvalid || ffmpegMissingForFormat
+            }
+            onConfigChange={handleConfigChange}
+            onRefreshTargets={async () => {
+              const [mons, wins] = await Promise.all([
+                bridge.getMonitors(),
+                bridge.getWindows(),
+              ]);
+              setMonitors(mons);
+              setWindows(wins);
+            }}
+            onOpenAreaSelector={handleOpenAreaSelector}
+            onStartRecording={() => handleStartRequest()}
+          />
         </TabsPanel>
 
         <TabsPanel value="library">

@@ -1,5 +1,5 @@
 import { Button } from "@ui-sdk/react/button";
-import { CheckIcon, CropIcon, XIcon } from "lucide-react";
+import { CheckIcon, CircleDotIcon, CropIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AreaRegion } from "../types/lumaq";
 
@@ -24,8 +24,7 @@ export function computeAspectRegion(
   monitorHeight: number,
   preset: Exclude<AspectPreset, "free">,
 ): AreaRegion {
-  const ratio =
-    preset === "16:9" ? 16 / 9 : preset === "9:16" ? 9 / 16 : 1;
+  const ratio = preset === "16:9" ? 16 / 9 : preset === "9:16" ? 9 / 16 : 1;
   let width = Math.round(monitorWidth * 0.65);
   let height = Math.round(width / ratio);
   if (height > monitorHeight * 0.8) {
@@ -36,14 +35,19 @@ export function computeAspectRegion(
   height = Math.max(2, height - (height % 2));
   const x = Math.max(0, Math.round((monitorWidth - width) / 2));
   const y = Math.max(0, Math.round((monitorHeight - height) / 2));
-  return clampRegionToMonitor({ x, y, width, height }, monitorWidth, monitorHeight);
+  return clampRegionToMonitor(
+    { x, y, width, height },
+    monitorWidth,
+    monitorHeight,
+  );
 }
 
 interface AreaSelectorOverlayProps {
   monitorWidth: number;
   monitorHeight: number;
   initialRegion: AreaRegion;
-  onConfirm: (region: AreaRegion) => void;
+  backdropUrl?: string | null;
+  onConfirm: (region: AreaRegion, startImmediately: boolean) => void;
   onCancel: () => void;
 }
 
@@ -62,6 +66,7 @@ export function AreaSelectorOverlay({
   monitorWidth,
   monitorHeight,
   initialRegion,
+  backdropUrl,
   onConfirm,
   onCancel,
 }: AreaSelectorOverlayProps) {
@@ -95,7 +100,7 @@ export function AreaSelectorOverlay({
         onCancel();
       } else if (event.key === "Enter") {
         event.preventDefault();
-        onConfirm(region);
+        onConfirm(region, false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -253,8 +258,17 @@ export function AreaSelectorOverlay({
       onPointerDown={handleCanvasPointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      className="fixed inset-0 z-50 cursor-crosshair select-none overflow-hidden"
+      className="fixed inset-0 z-50 cursor-crosshair select-none overflow-hidden bg-black/40"
     >
+      {backdropUrl && (
+        <img
+          src={backdropUrl}
+          alt=""
+          draggable={false}
+          className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+        />
+      )}
+
       <div
         onPointerDown={handleBoxPointerDown}
         style={{
@@ -262,23 +276,20 @@ export function AreaSelectorOverlay({
           top: `${topPct}%`,
           width: `${widthPct}%`,
           height: `${heightPct}%`,
-          boxShadow: "0 0 0 9999px rgba(8, 10, 16, 0.56)",
+          boxShadow: "0 0 0 9999px rgba(8, 10, 14, 0.54)",
         }}
         className="absolute border-2 border-[var(--accent-record)] cursor-move"
       >
         {dragMode && (
           <div className="absolute inset-0 grid grid-cols-3 grid-rows-3 pointer-events-none">
             {Array.from({ length: 9 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="border border-white/15"
-              />
+              <div key={idx} className="border border-white/15" />
             ))}
           </div>
         )}
 
-        <div className="absolute -top-8 left-0 px-2.5 py-1 rounded bg-[#0b0d12]/90 border border-white/15 text-[11px] font-medium text-white tabular-nums whitespace-nowrap pointer-events-none">
-          {region.width} x {region.height} at ({region.x}, {region.y})
+        <div className="absolute -top-8 left-0 px-2.5 py-1 rounded bg-[#0c0d10]/92 border border-white/15 text-[11px] font-medium text-white tabular-nums whitespace-nowrap pointer-events-none">
+          {region.width} x {region.height}
         </div>
 
         <div
@@ -301,14 +312,14 @@ export function AreaSelectorOverlay({
 
       <div
         data-overlay-hud="true"
-        className="fixed top-5 left-1/2 -translate-x-1/2 z-50 studio-card px-3.5 py-2 shadow-2xl flex flex-wrap items-center gap-2.5 cursor-default"
+        className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 studio-card px-3.5 py-2 shadow-2xl flex flex-wrap items-center gap-2 cursor-default"
       >
-        <div className="flex items-center gap-1.5 text-xs font-semibold pr-1">
+        <div className="flex items-center gap-1.5 text-xs font-medium pr-1">
           <CropIcon
             className="w-3.5 h-3.5 text-[var(--accent-record)]"
             aria-hidden="true"
           />
-          <span>Drag to select capture area</span>
+          <span>Drag on screen</span>
         </div>
 
         <div className="flex items-center gap-1">
@@ -336,15 +347,22 @@ export function AreaSelectorOverlay({
 
         <div className="flex items-center gap-1.5 pl-1">
           <Button
-            onClick={() => onConfirm(region)}
-            className="record-cta !h-7 !px-3 text-xs inline-flex items-center gap-1"
+            onClick={() => onConfirm(region, true)}
+            className="record-cta !h-7 !px-3 text-xs inline-flex items-center gap-1.5"
+          >
+            <CircleDotIcon className="w-3.5 h-3.5" aria-hidden="true" />
+            Record Area
+          </Button>
+          <Button
+            onClick={() => onConfirm(region, false)}
+            className="!h-7 !px-2.5 text-xs inline-flex items-center gap-1"
           >
             <CheckIcon className="w-3.5 h-3.5" aria-hidden="true" />
-            Confirm Area
+            Use Area
           </Button>
           <Button
             onClick={onCancel}
-            className="!h-7 !px-2.5 text-xs inline-flex items-center gap-1"
+            className="!h-7 !px-2 text-xs inline-flex items-center gap-1"
           >
             <XIcon className="w-3.5 h-3.5" aria-hidden="true" />
             Cancel

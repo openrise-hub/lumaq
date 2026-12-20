@@ -3,12 +3,13 @@ pub mod tray;
 pub mod window;
 
 use commands::{
-    delete_recording_file, get_audio_levels, get_config, get_encoder_capabilities, get_hotkeys,
-    get_input_devices, get_monitors, get_output_devices, get_state, get_stats,
-    get_system_audio_capability, get_windows, list_recordings, pause_recording, pick_output_folder,
-    register_global_hotkeys, resume_recording, reveal_in_folder, start_audio_monitor,
-    start_recording, stop_audio_monitor, stop_recording, take_screenshot, trim_recording_file,
-    update_config, update_hotkeys, AppState, AudioLevelPayload,
+    delete_recording_file, get_area_overlay_context, get_audio_levels, get_config,
+    get_encoder_capabilities, get_hotkeys, get_input_devices, get_monitors, get_output_devices,
+    get_state, get_stats, get_system_audio_capability, get_windows, list_recordings,
+    pause_recording, pick_output_folder, register_global_hotkeys, resume_recording,
+    reveal_in_folder, start_audio_monitor, start_recording, stop_audio_monitor, stop_recording,
+    take_screenshot, trim_recording_file, update_config, update_hotkeys, AppState,
+    AudioLevelPayload,
 };
 use std::time::Duration;
 use tauri::{Emitter, Manager};
@@ -48,6 +49,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            get_area_overlay_context,
             get_config,
             update_config,
             get_state,

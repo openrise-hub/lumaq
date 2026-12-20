@@ -53,11 +53,13 @@ Run the desktop application in development mode:
 pnpm tauri dev
 ```
 
-Build native desktop installers for the current OS:
+Build native desktop installers for the current OS (copies installers to `release-builds/` and automatically runs `cargo clean` to avoid keeping multi-GB build artifacts on disk):
 
 ```bash
-pnpm tauri build
+pnpm build:installer
 ```
+
+To keep Cargo build caches between builds instead, run `pnpm tauri build` (and clean later with `pnpm clean`).
 
 Run full Rust and frontend verification checks:
 

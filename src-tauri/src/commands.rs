@@ -6,7 +6,7 @@ use lumaq_audio::{
     SystemAudioCapability,
 };
 use lumaq_capture::{list_monitors, list_windows, MonitorInfo, WindowInfo};
-use lumaq_core::{AppConfig, ConfigStore, RecordingState, RecordingStats};
+use lumaq_core::{AppConfig, AreaRegion, ConfigStore, RecordingState, RecordingStats};
 use lumaq_encoder::{
     trim_recording, EncodingSummary, HardwareEncoderCapabilities, RecordingSession,
 };
@@ -26,11 +26,22 @@ use tracing::warn;
 
 const HOTKEYS_FILE_NAME: &str = "hotkeys.json";
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AreaOverlayContext {
+    pub monitor_index: usize,
+    pub monitor_width: u32,
+    pub monitor_height: u32,
+    pub backdrop_path: Option<String>,
+    pub initial_region: Option<AreaRegion>,
+}
+
 #[derive(Debug)]
 pub struct AppState {
     pub session: Mutex<RecordingSession>,
     pub hotkeys: Mutex<GlobalHotkeyBindings>,
     pub store: ConfigStore,
+    pub area_overlay: Mutex<Option<AreaOverlayContext>>,
     monitoring_audio: AtomicBool,
 }
 
@@ -52,6 +63,7 @@ impl AppState {
             session: Mutex::new(RecordingSession::new(Some(persisted_config))),
             hotkeys: Mutex::new(persisted_hotkeys),
             store,
+            area_overlay: Mutex::new(None),
             monitoring_audio: AtomicBool::new(false),
         }
     }
@@ -90,6 +102,12 @@ pub struct AudioLevelPayload {
 pub struct ScreenshotResult {
     pub path: String,
     pub copied_to_clipboard: bool,
+}
+
+#[tauri::command]
+#[must_use]
+pub fn get_area_overlay_context(state: State<'_, AppState>) -> Option<AreaOverlayContext> {
+    state.area_overlay.lock().clone()
 }
 
 #[tauri::command]

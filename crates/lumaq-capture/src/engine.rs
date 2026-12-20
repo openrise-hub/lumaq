@@ -1,8 +1,8 @@
 use crate::error::{CaptureError, CaptureResult};
-use crate::targets::window_id_matches;
+use crate::targets::{window_id_matches, MonitorInfo};
 use chrono::Utc;
 use crossbeam_channel::{Sender, TrySendError};
-use image::{ImageFormat, RgbaImage};
+use image::{DynamicImage, ImageFormat, RgbaImage};
 use lumaq_core::config::{sanitize_filename_prefix, AreaRegion, CaptureMode, TargetSelection};
 use parking_lot::Mutex;
 use std::path::{Path, PathBuf};
@@ -384,11 +384,54 @@ fn capture_area(
     Ok(image::imageops::crop_imm(&full_img, crop_x, crop_y, crop_w, crop_h).to_image())
 }
 
+pub fn save_backdrop_jpeg(image: &RgbaImage, destination: &Path) -> CaptureResult<()> {
+    if let Some(parent) = destination.parent() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
+            std::fs::create_dir_all(parent)
+                .map_err(|err| CaptureError::CaptureFailed(err.to_string()))?;
+        }
+    }
+    let rgb = DynamicImage::ImageRgba8(image.clone()).to_rgb8();
+    rgb.save_with_format(destination, ImageFormat::Jpeg)
+        .map_err(|err| CaptureError::CaptureFailed(err.to_string()))
+}
+
+pub fn capture_monitor_backdrop_jpeg(
+    monitor_index: usize,
+    destination: &Path,
+) -> CaptureResult<MonitorInfo> {
+    let monitors = Monitor::all().map_err(|err| CaptureError::CaptureFailed(err.to_string()))?;
+    let monitor = monitors
+        .get(monitor_index)
+        .or_else(|| monitors.first())
+        .ok_or(CaptureError::MonitorNotFound {
+            index: monitor_index,
+        })?;
+    let image = monitor
+        .capture_image()
+        .map_err(|err| CaptureError::CaptureFailed(err.to_string()))?;
+    save_backdrop_jpeg(&image, destination)?;
+
+    Ok(MonitorInfo {
+        id: monitor_index,
+        name: monitor
+            .name()
+            .unwrap_or_else(|_| "Primary Display".to_string()),
+        x: monitor.x().unwrap_or(0),
+        y: monitor.y().unwrap_or(0),
+        width: image.width(),
+        height: image.height(),
+        is_primary: monitor.is_primary().unwrap_or(false),
+        scale_factor: monitor.scale_factor().unwrap_or(1.0),
+    })
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::{
-        advance_frame_deadline, compute_safe_crop_bounds, save_screenshot_png, CaptureEngine,
+        advance_frame_deadline, compute_safe_crop_bounds, save_backdrop_jpeg, save_screenshot_png,
+        CaptureEngine,
     };
     use crossbeam_channel::bounded;
     use image::RgbaImage;
@@ -413,6 +456,17 @@ mod tests {
         assert!(save_screenshot_png(&img, &dir, "../bad").is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saves_valid_jpeg_backdrop_from_rgba_frame() {
+        let path = std::env::temp_dir().join("lumaq_backdrop_test.jpg");
+        let _ = std::fs::remove_file(&path);
+        let img = RgbaImage::from_raw(8, 8, vec![120u8; 8 * 8 * 4]).unwrap();
+        save_backdrop_jpeg(&img, &path).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(bytes.get(0..2), Some([0xFF, 0xD8].as_slice()));
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

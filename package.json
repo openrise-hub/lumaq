@@ -1,6 +1,6 @@
 {
   "name": "lumaq",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,9 @@
     "check": "tsc --noEmit",
     "lint": "eslint src vite.config.ts vitest.config.ts",
     "test": "vitest run",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "clean": "cargo clean",
+    "build:installer": "node scripts/build-installer.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

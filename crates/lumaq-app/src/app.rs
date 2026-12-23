@@ -1,4 +1,6 @@
-use crate::platform::{copy_png_to_clipboard, open_media_file, reveal_in_folder};
+use crate::platform::{
+    copy_png_to_clipboard, open_media_file, pick_output_folder, reveal_in_folder,
+};
 use crate::state::{
     list_recordings_in_dir, resolve_allowed_path, AppTab, CaptureProfile, RecordingFileInfo,
     ToastNotice, UiPreferences, HOTKEYS_FILE_NAME, RECORDING_EXTENSIONS, UI_PREFS_FILE_NAME,
@@ -11,10 +13,12 @@ use crate::views::hud::{
     RecordingHudState, ToastAction,
 };
 use crate::views::library::{render_library, LibraryAction, LibraryViewState};
+use crate::views::settings::{render_settings_window, SettingsAction, SettingsState};
 use crate::views::top_bar::{render_top_bar, TopBarAction, TopBarState};
 use chrono::Utc;
 use eframe::{App, Frame};
 use egui::{CentralPanel, Context, Margin, Ui, Vec2, ViewportCommand, WindowLevel};
+use lumaq_audio::{list_input_devices, list_output_devices, system_audio_capability};
 use lumaq_capture::{list_monitors, list_windows, MonitorInfo, WindowInfo};
 use lumaq_core::{AppConfig, CaptureMode, ConfigStore, RecordingState, RecordingStats};
 use lumaq_encoder::{trim_recording, RecordingSession};
@@ -56,6 +60,8 @@ pub struct LumaqApp {
     audio_monitoring: bool,
     area_overlay: Option<AreaOverlaySession>,
     library_state: LibraryViewState,
+    settings_open: bool,
+    settings_state: SettingsState,
 }
 
 impl LumaqApp {
@@ -76,6 +82,13 @@ impl LumaqApp {
         let windows = list_windows();
         let now = Instant::now();
 
+        let settings_state = SettingsState::from_app(
+            &config,
+            &hotkeys,
+            Vec::new(),
+            Vec::new(),
+            system_audio_capability(),
+        );
         let mut app = Self {
             store,
             session,
@@ -98,6 +111,8 @@ impl LumaqApp {
             audio_monitoring: false,
             area_overlay: None,
             library_state: LibraryViewState::default(),
+            settings_open: false,
+            settings_state,
         };
         app.ensure_audio_monitor();
         app
@@ -319,7 +334,12 @@ impl LumaqApp {
             TopBarAction::TakeScreenshot => self.take_screenshot(),
             TopBarAction::ToggleMini => self.toggle_mini_mode(ctx),
             TopBarAction::OpenSettings => {
-                self.toast = Some(ToastNotice::info("Settings dialog arrives next."));
+                self.settings_state
+                    .sync_from_config(&self.config, &self.hotkeys);
+                self.settings_state.input_devices = list_input_devices();
+                self.settings_state.output_devices = list_output_devices();
+                self.settings_state.system_audio_cap = system_audio_capability();
+                self.settings_open = true;
             }
             TopBarAction::ToggleTheme => {
                 self.ui_prefs.theme = self.ui_prefs.theme.toggled();
@@ -413,6 +433,55 @@ impl LumaqApp {
             HudAction::StopRecording => self.stop_recording(),
             HudAction::TakeScreenshot => self.take_screenshot(),
             HudAction::ExpandFromMini => self.toggle_mini_mode(ctx),
+        }
+    }
+
+    fn handle_settings_action(&mut self, action: SettingsAction) {
+        match action {
+            SettingsAction::None => {}
+            SettingsAction::Close => self.settings_open = false,
+            SettingsAction::PickFolder => {
+                if let Some(folder) = pick_output_folder(&self.config.output.output_dir) {
+                    self.config.output.output_dir = folder;
+                    self.save_and_apply_config();
+                    self.recordings = list_recordings_in_dir(&self.config.output.output_dir);
+                }
+            }
+            SettingsAction::OpenFolder => {
+                let output_dir = self.config.output.output_dir.clone();
+                self.run_reveal(&output_dir, None);
+            }
+            SettingsAction::ConfigChanged => self.save_and_apply_config(),
+            SettingsAction::SaveShortcuts => {
+                let draft = self.settings_state.hotkeys_draft.clone();
+                match draft.validate() {
+                    Ok(()) => {
+                        if let Err(err) = self.store.save_json(HOTKEYS_FILE_NAME, &draft) {
+                            self.settings_state.hotkeys_error = Some(err.to_string());
+                            return;
+                        }
+                        self.hotkeys = draft;
+                        self.settings_state.hotkeys_error = None;
+                        self.toast = Some(ToastNotice::info("Shortcuts saved"));
+                    }
+                    Err(err) => {
+                        self.settings_state.hotkeys_error = Some(err.to_string());
+                    }
+                }
+            }
+            SettingsAction::ResetShortcuts => {
+                let defaults = GlobalHotkeyBindings::default();
+                self.settings_state.hotkeys_draft = defaults.clone();
+                self.settings_state.hotkeys_error = None;
+                self.hotkeys = defaults.clone();
+                if let Err(err) = self.store.save_json(HOTKEYS_FILE_NAME, &defaults) {
+                    self.settings_state.hotkeys_error = Some(err.to_string());
+                }
+            }
+            SettingsAction::ReprobeEncoders => {
+                let _caps = self.session.refresh_capabilities();
+                self.toast = Some(ToastNotice::info("Encoders refreshed"));
+            }
         }
     }
 
@@ -621,6 +690,18 @@ impl App for LumaqApp {
             .show(ui, |ui| {
                 self.render_main_content(ui, &palette);
             });
+
+        if self.settings_open {
+            let caps = self.session.capabilities().clone();
+            let act = render_settings_window(
+                &ctx,
+                &mut self.config,
+                &caps,
+                &mut self.settings_state,
+                &palette,
+            );
+            self.handle_settings_action(act);
+        }
 
         if let Some(toast) = self.toast.clone() {
             match render_toast(&ctx, &toast, &palette) {

@@ -1,3 +1,4 @@
+use crate::desktop_hooks::{DesktopAction, DesktopHooks};
 use crate::platform::{
     copy_png_to_clipboard, open_media_file, pick_output_folder, reveal_in_folder,
 };
@@ -62,6 +63,7 @@ pub struct LumaqApp {
     library_state: LibraryViewState,
     settings_open: bool,
     settings_state: SettingsState,
+    desktop_hooks: Option<DesktopHooks>,
 }
 
 impl LumaqApp {
@@ -113,6 +115,7 @@ impl LumaqApp {
             library_state: LibraryViewState::default(),
             settings_open: false,
             settings_state,
+            desktop_hooks: None,
         };
         app.ensure_audio_monitor();
         app
@@ -460,8 +463,9 @@ impl LumaqApp {
                             self.settings_state.hotkeys_error = Some(err.to_string());
                             return;
                         }
-                        self.hotkeys = draft;
+                        self.hotkeys = draft.clone();
                         self.settings_state.hotkeys_error = None;
+                        self.reload_desktop_hotkeys(&draft);
                         self.toast = Some(ToastNotice::info("Shortcuts saved"));
                     }
                     Err(err) => {
@@ -474,6 +478,7 @@ impl LumaqApp {
                 self.settings_state.hotkeys_draft = defaults.clone();
                 self.settings_state.hotkeys_error = None;
                 self.hotkeys = defaults.clone();
+                self.reload_desktop_hotkeys(&defaults);
                 if let Err(err) = self.store.save_json(HOTKEYS_FILE_NAME, &defaults) {
                     self.settings_state.hotkeys_error = Some(err.to_string());
                 }
@@ -482,6 +487,60 @@ impl LumaqApp {
                 let _caps = self.session.refresh_capabilities();
                 self.toast = Some(ToastNotice::info("Encoders refreshed"));
             }
+        }
+    }
+
+    fn reload_desktop_hotkeys(&mut self, bindings: &GlobalHotkeyBindings) {
+        if let Some(hooks) = self.desktop_hooks.as_mut() {
+            if let Err(err) = hooks.reload_hotkeys(bindings) {
+                self.settings_state.hotkeys_error = Some(err);
+            }
+        }
+    }
+
+    fn drain_desktop_actions(&mut self, ctx: &Context) {
+        let Some(actions) = self.desktop_hooks.as_ref().map(DesktopHooks::drain_actions) else {
+            return;
+        };
+        for action in actions {
+            match action {
+                DesktopAction::ToggleRecord => {
+                    if self.session.controller().get_state().is_recording() {
+                        self.stop_recording();
+                    } else {
+                        self.begin_recording_flow();
+                    }
+                }
+                DesktopAction::TogglePause => {
+                    if self.session.controller().get_state().is_recording() {
+                        self.toggle_pause();
+                    }
+                }
+                DesktopAction::TakeScreenshot => self.take_screenshot(),
+                DesktopAction::SelectArea => self.open_area_overlay(ctx),
+                DesktopAction::ToggleMini => self.toggle_mini_mode(ctx),
+                DesktopAction::ShowWindow => {
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                    self.ensure_audio_monitor();
+                }
+                DesktopAction::Quit => {
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+            }
+        }
+    }
+
+    fn sync_idle_audio_with_visibility(&mut self, ctx: &Context) {
+        if self.area_overlay.is_some() || self.session.controller().get_state().is_recording() {
+            return;
+        }
+        let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
+        if minimized {
+            self.stop_audio_monitor();
+        } else {
+            self.ensure_audio_monitor();
         }
     }
 
@@ -623,6 +682,12 @@ impl Default for LumaqApp {
 
 impl App for LumaqApp {
     fn logic(&mut self, ctx: &Context, _frame: &mut Frame) {
+        if self.desktop_hooks.is_none() {
+            self.desktop_hooks = Some(DesktopHooks::init(ctx, &self.hotkeys));
+        }
+        self.drain_desktop_actions(ctx);
+        self.sync_idle_audio_with_visibility(ctx);
+
         if let Some(overlay) = self.area_overlay.as_mut() {
             if let Some(err) = overlay.poll_capture(ctx) {
                 self.error_banner = Some(err.clone());

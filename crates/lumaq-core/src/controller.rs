@@ -222,6 +222,33 @@ impl CoreController {
         Ok(())
     }
 
+    fn apply_recording_transition(
+        state: &mut RecordingState,
+        output_path: PathBuf,
+        disk_check: CoreResult<()>,
+    ) -> Result<RecordingState, (CoreError, RecordingState)> {
+        match disk_check {
+            Ok(()) => {
+                info!("Starting recording -> output: {output_path:?}");
+                let next = RecordingState::Recording {
+                    started_at: Utc::now(),
+                    output_path,
+                    paused_duration_ms: 0,
+                };
+                *state = next.clone();
+                Ok(next)
+            }
+            Err(err) => {
+                warn!("{err}");
+                let failed = RecordingState::Failed {
+                    error: err.to_string(),
+                };
+                *state = failed.clone();
+                Err((err, failed))
+            }
+        }
+    }
+
     pub fn transition_to_recording(&self, output_path: PathBuf) -> CoreResult<()> {
         let min_mb = self.config.read().output.min_disk_space_mb;
         let disk_check = self.verify_disk_space(&output_path, min_mb);
@@ -234,29 +261,9 @@ impl CoreController {
                     reason: "cannot start recording from current state".to_string(),
                 });
             }
-
-            let next_result = match disk_check {
-                Ok(()) => {
-                    info!("Starting recording -> output: {output_path:?}");
-                    let next = RecordingState::Recording {
-                        started_at: Utc::now(),
-                        output_path,
-                        paused_duration_ms: 0,
-                    };
-                    *state = next.clone();
-                    Ok(next)
-                }
-                Err(err) => {
-                    warn!("{err}");
-                    let failed = RecordingState::Failed {
-                        error: err.to_string(),
-                    };
-                    *state = failed.clone();
-                    Err((err, failed))
-                }
-            };
+            let result = Self::apply_recording_transition(&mut state, output_path, disk_check);
             drop(state);
-            next_result
+            result
         };
 
         match transition_result {

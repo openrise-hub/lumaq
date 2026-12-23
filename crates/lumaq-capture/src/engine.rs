@@ -216,8 +216,16 @@ pub fn save_screenshot_png(
     ))
 }
 
+fn log_capture_info(msg: &str) {
+    info!("{msg}");
+}
+
+fn log_capture_warn(msg: &str) {
+    warn!("{msg}");
+}
+
 fn run_capture_loop(ctx: &CaptureLoopContext) {
-    info!("Capture thread started at {} FPS", ctx.fps);
+    log_capture_info(&format!("Capture thread started at {} FPS", ctx.fps));
     let start_time = Instant::now();
     let monitors = Monitor::all().unwrap_or_default();
     let selected_monitor = monitors.get(ctx.target.monitor_index).cloned();
@@ -255,13 +263,13 @@ fn run_capture_loop(ctx: &CaptureLoopContext) {
         match capture_target_frame(&ctx.target, selected_monitor.as_ref(), &mut cached_window) {
             Ok(img) => emit_captured_frame(ctx, img, start_time),
             Err(err) => {
-                warn!("Frame capture failed: {err}");
+                log_capture_warn(&format!("Frame capture failed: {err}"));
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
     }
 
-    info!("Capture thread ended cleanly");
+    log_capture_info("Capture thread ended cleanly");
 }
 
 fn emit_captured_frame(ctx: &CaptureLoopContext, img: RgbaImage, start_time: Instant) {

@@ -5,6 +5,7 @@ members = [
     "crates/lumaq-audio",
     "crates/lumaq-encoder",
     "crates/lumaq-overlay",
+    "crates/lumaq-app",
     "src-tauri",
 ]
 resolver = "2"

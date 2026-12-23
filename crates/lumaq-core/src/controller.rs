@@ -208,13 +208,58 @@ impl CoreController {
         Ok(())
     }
 
+    fn verify_disk_space(&self, output_path: &Path, min_mb: u64) -> CoreResult<()> {
+        if min_mb == 0 {
+            return Ok(());
+        }
+        let free_mb = self.check_disk_space(output_path)?;
+        if free_mb < min_mb {
+            return Err(CoreError::InsufficientDiskSpace {
+                available_mb: free_mb,
+                required_mb: min_mb,
+            });
+        }
+        Ok(())
+    }
+
+    fn log_recording_start(output_path: &Path) {
+        info!("Starting recording -> output: {output_path:?}");
+    }
+
+    fn log_recording_error(err: &CoreError) {
+        warn!("{err}");
+    }
+
+    fn apply_recording_transition(
+        state: &mut RecordingState,
+        output_path: PathBuf,
+        disk_check: CoreResult<()>,
+    ) -> Result<RecordingState, (CoreError, RecordingState)> {
+        match disk_check {
+            Ok(()) => {
+                Self::log_recording_start(&output_path);
+                let next = RecordingState::Recording {
+                    started_at: Utc::now(),
+                    output_path,
+                    paused_duration_ms: 0,
+                };
+                *state = next.clone();
+                Ok(next)
+            }
+            Err(err) => {
+                Self::log_recording_error(&err);
+                let failed = RecordingState::Failed {
+                    error: err.to_string(),
+                };
+                *state = failed.clone();
+                Err((err, failed))
+            }
+        }
+    }
+
     pub fn transition_to_recording(&self, output_path: PathBuf) -> CoreResult<()> {
         let min_mb = self.config.read().output.min_disk_space_mb;
-        let disk_check = if min_mb > 0 {
-            Some(self.check_disk_space(&output_path))
-        } else {
-            None
-        };
+        let disk_check = self.verify_disk_space(&output_path, min_mb);
 
         let transition_result = {
             let mut state = self.state.write();
@@ -224,50 +269,7 @@ impl CoreController {
                     reason: "cannot start recording from current state".to_string(),
                 });
             }
-
-            let result = if let Some(check) = disk_check {
-                match check {
-                    Ok(free_mb) if free_mb < min_mb => {
-                        let err = CoreError::InsufficientDiskSpace {
-                            available_mb: free_mb,
-                            required_mb: min_mb,
-                        };
-                        warn!("{err}");
-                        let failed = RecordingState::Failed {
-                            error: err.to_string(),
-                        };
-                        *state = failed.clone();
-                        Err((err, failed))
-                    }
-                    Err(err) => {
-                        warn!("{err}");
-                        let failed = RecordingState::Failed {
-                            error: err.to_string(),
-                        };
-                        *state = failed.clone();
-                        Err((err, failed))
-                    }
-                    Ok(_) => {
-                        info!("Starting recording -> output: {output_path:?}");
-                        let next = RecordingState::Recording {
-                            started_at: Utc::now(),
-                            output_path,
-                            paused_duration_ms: 0,
-                        };
-                        *state = next.clone();
-                        Ok(next)
-                    }
-                }
-            } else {
-                info!("Starting recording -> output: {output_path:?}");
-                let next = RecordingState::Recording {
-                    started_at: Utc::now(),
-                    output_path,
-                    paused_duration_ms: 0,
-                };
-                *state = next.clone();
-                Ok(next)
-            };
+            let result = Self::apply_recording_transition(&mut state, output_path, disk_check);
             drop(state);
             result
         };

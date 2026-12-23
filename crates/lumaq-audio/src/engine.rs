@@ -203,41 +203,71 @@ struct StreamSink {
     start_time: Instant,
 }
 
+fn log_audio_info(msg: &str) {
+    info!("{msg}");
+}
+
+fn log_audio_error(msg: &str) {
+    error!("{msg}");
+}
+
+fn attach_mic_stream(
+    host: &cpal::Host,
+    ctx: &AudioWorkerContext,
+    start_time: Instant,
+    streams: &mut Vec<Stream>,
+) -> AudioResult<()> {
+    match open_mic_stream(host, ctx, start_time) {
+        Ok(stream) => {
+            streams.push(stream);
+            log_audio_info("Microphone stream active");
+            Ok(())
+        }
+        Err(err) if !ctx.best_effort => Err(err),
+        Err(err) => {
+            log_audio_error(&format!("Idle microphone monitor skipped: {err}"));
+            Ok(())
+        }
+    }
+}
+
+fn attach_system_stream(
+    host: &cpal::Host,
+    ctx: &AudioWorkerContext,
+    start_time: Instant,
+    streams: &mut Vec<Stream>,
+) -> AudioResult<()> {
+    match open_system_loopback_stream(host, ctx, start_time) {
+        Ok(stream) => {
+            streams.push(stream);
+            log_audio_info("System audio loopback stream active");
+            Ok(())
+        }
+        Err(err) if !ctx.best_effort => Err(err),
+        Err(err) => {
+            log_audio_error(&format!("Idle system audio monitor skipped: {err}"));
+            Ok(())
+        }
+    }
+}
+
 fn run_audio_worker(ctx: &AudioWorkerContext, startup_tx: &Sender<AudioResult<()>>) {
     let host = cpal::default_host();
     let start_time = Instant::now();
     let mut active_streams = Vec::new();
 
     if ctx.config.mic_enabled {
-        match open_mic_stream(&host, ctx, start_time) {
-            Ok(stream) => {
-                active_streams.push(stream);
-                info!("Microphone stream active");
-            }
-            Err(err) if !ctx.best_effort => {
-                let _ = startup_tx.send(Err(err));
-                return;
-            }
-            Err(err) => {
-                error!("Idle microphone monitor skipped: {err}");
-            }
+        if let Err(err) = attach_mic_stream(&host, ctx, start_time, &mut active_streams) {
+            let _ = startup_tx.send(Err(err));
+            return;
         }
     }
 
     if ctx.config.system_audio_enabled {
-        match open_system_loopback_stream(&host, ctx, start_time) {
-            Ok(stream) => {
-                active_streams.push(stream);
-                info!("System audio loopback stream active");
-            }
-            Err(err) if !ctx.best_effort => {
-                drop(active_streams);
-                let _ = startup_tx.send(Err(err));
-                return;
-            }
-            Err(err) => {
-                error!("Idle system audio monitor skipped: {err}");
-            }
+        if let Err(err) = attach_system_stream(&host, ctx, start_time, &mut active_streams) {
+            drop(active_streams);
+            let _ = startup_tx.send(Err(err));
+            return;
         }
     }
 
@@ -253,7 +283,7 @@ fn run_audio_worker(ctx: &AudioWorkerContext, startup_tx: &Sender<AudioResult<()
     }
 
     drop(active_streams);
-    info!("Audio worker thread terminated cleanly");
+    log_audio_info("Audio worker thread terminated cleanly");
 }
 
 fn open_mic_stream(

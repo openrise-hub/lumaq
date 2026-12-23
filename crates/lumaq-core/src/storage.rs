@@ -43,17 +43,18 @@ impl ConfigStore {
         let Ok(contents) = std::fs::read_to_string(&path) else {
             return AppConfig::default();
         };
+        let Ok(config) = serde_json::from_str::<AppConfig>(&contents) else {
+            warn!("Failed to parse persisted config at {path:?}; using defaults");
+            return AppConfig::default();
+        };
+        Self::validated_or_default(config, &path)
+    }
 
-        match serde_json::from_str::<AppConfig>(&contents) {
-            Ok(config) => match config.validate() {
-                Ok(()) => config,
-                Err(err) => {
-                    warn!("Persisted config at {path:?} failed validation ({err}); using defaults");
-                    AppConfig::default()
-                }
-            },
+    fn validated_or_default(config: AppConfig, path: &Path) -> AppConfig {
+        match config.validate() {
+            Ok(()) => config,
             Err(err) => {
-                warn!("Failed to parse persisted config at {path:?} ({err}); using defaults");
+                warn!("Persisted config at {path:?} failed validation ({err}); using defaults");
                 AppConfig::default()
             }
         }

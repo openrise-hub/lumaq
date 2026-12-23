@@ -465,17 +465,21 @@ pub fn register_global_hotkeys(
     Ok(())
 }
 
+fn log_cmd_warn(msg: &str) {
+    warn!("{msg}");
+}
+
 fn copy_png_to_clipboard(app: &AppHandle, path: &Path) -> bool {
     match tauri::image::Image::from_path(path) {
         Ok(image) => match app.clipboard().write_image(&image) {
             Ok(()) => true,
             Err(err) => {
-                warn!("Clipboard image write skipped: {err}");
+                log_cmd_warn(&format!("Clipboard image write skipped: {err}"));
                 false
             }
         },
         Err(err) => {
-            warn!("Failed to decode screenshot for clipboard: {err}");
+            log_cmd_warn(&format!("Failed to decode screenshot for clipboard: {err}"));
             false
         }
     }

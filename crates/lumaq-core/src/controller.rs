@@ -222,6 +222,14 @@ impl CoreController {
         Ok(())
     }
 
+    fn log_recording_start(output_path: &Path) {
+        info!("Starting recording -> output: {output_path:?}");
+    }
+
+    fn log_recording_error(err: &CoreError) {
+        warn!("{err}");
+    }
+
     fn apply_recording_transition(
         state: &mut RecordingState,
         output_path: PathBuf,
@@ -229,7 +237,7 @@ impl CoreController {
     ) -> Result<RecordingState, (CoreError, RecordingState)> {
         match disk_check {
             Ok(()) => {
-                info!("Starting recording -> output: {output_path:?}");
+                Self::log_recording_start(&output_path);
                 let next = RecordingState::Recording {
                     started_at: Utc::now(),
                     output_path,
@@ -239,7 +247,7 @@ impl CoreController {
                 Ok(next)
             }
             Err(err) => {
-                warn!("{err}");
+                Self::log_recording_error(&err);
                 let failed = RecordingState::Failed {
                     error: err.to_string(),
                 };

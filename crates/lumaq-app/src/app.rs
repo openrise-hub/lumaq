@@ -1,6 +1,7 @@
+use crate::platform::{copy_png_to_clipboard, open_media_file, reveal_in_folder};
 use crate::state::{
-    list_recordings_in_dir, AppTab, CaptureProfile, RecordingFileInfo, ToastNotice, UiPreferences,
-    HOTKEYS_FILE_NAME, UI_PREFS_FILE_NAME,
+    list_recordings_in_dir, resolve_allowed_path, AppTab, CaptureProfile, RecordingFileInfo,
+    ToastNotice, UiPreferences, HOTKEYS_FILE_NAME, RECORDING_EXTENSIONS, UI_PREFS_FILE_NAME,
 };
 use crate::theme::{apply_theme, LogoStatus, Palette};
 use crate::views::area_overlay::{AreaOverlaySession, OverlayOutcome};
@@ -9,14 +10,16 @@ use crate::views::hud::{
     render_active_recording_bar, render_countdown, render_mini_bar, render_toast, HudAction,
     RecordingHudState, ToastAction,
 };
+use crate::views::library::{render_library, LibraryAction, LibraryViewState};
 use crate::views::top_bar::{render_top_bar, TopBarAction, TopBarState};
 use chrono::Utc;
 use eframe::{App, Frame};
-use egui::{CentralPanel, Context, Margin, RichText, Ui, Vec2, ViewportCommand, WindowLevel};
+use egui::{CentralPanel, Context, Margin, Ui, Vec2, ViewportCommand, WindowLevel};
 use lumaq_capture::{list_monitors, list_windows, MonitorInfo, WindowInfo};
 use lumaq_core::{AppConfig, CaptureMode, ConfigStore, RecordingState, RecordingStats};
-use lumaq_encoder::RecordingSession;
+use lumaq_encoder::{trim_recording, RecordingSession};
 use lumaq_overlay::GlobalHotkeyBindings;
+use std::path::Path;
 use std::time::{Duration, Instant};
 use tracing::warn;
 
@@ -52,6 +55,7 @@ pub struct LumaqApp {
     pub error_banner: Option<String>,
     audio_monitoring: bool,
     area_overlay: Option<AreaOverlaySession>,
+    library_state: LibraryViewState,
 }
 
 impl LumaqApp {
@@ -93,6 +97,7 @@ impl LumaqApp {
             error_banner: None,
             audio_monitoring: false,
             area_overlay: None,
+            library_state: LibraryViewState::default(),
         };
         app.ensure_audio_monitor();
         app
@@ -214,7 +219,13 @@ impl LumaqApp {
     fn take_screenshot(&mut self) {
         match self.session.take_screenshot() {
             Ok(path) => {
-                self.toast = Some(ToastNotice::success("Screenshot saved", Some(path), false));
+                let copied = copy_png_to_clipboard(&path);
+                let msg = if copied {
+                    "Screenshot saved and copied"
+                } else {
+                    "Screenshot saved"
+                };
+                self.toast = Some(ToastNotice::success(msg, Some(path), false));
             }
             Err(err) => {
                 self.error_banner = Some(err.to_string());
@@ -405,6 +416,91 @@ impl LumaqApp {
         }
     }
 
+    fn handle_library_action(&mut self, action: LibraryAction) {
+        let output_dir = self.config.output.output_dir.clone();
+        match action {
+            LibraryAction::None => {}
+            LibraryAction::Select(idx) => {
+                self.library_state.selected_idx = Some(idx);
+                self.library_state.delete_confirm = None;
+            }
+            LibraryAction::Refresh => {
+                self.recordings = list_recordings_in_dir(&output_dir);
+            }
+            LibraryAction::OpenFolder => self.run_reveal(&output_dir, None),
+            LibraryAction::OpenFile(path) => {
+                if let Err(err) = open_media_file(&output_dir, &path) {
+                    self.toast = Some(ToastNotice::error(err));
+                }
+            }
+            LibraryAction::RevealFile(path) => self.run_reveal(&output_dir, Some(&path)),
+            LibraryAction::Trim {
+                path,
+                start_secs,
+                end_secs,
+            } => self.trim_clip(&output_dir, &path, start_secs, end_secs),
+            LibraryAction::RequestDelete(path) => {
+                self.library_state.delete_confirm = Some(path);
+            }
+            LibraryAction::CancelDelete => {
+                self.library_state.delete_confirm = None;
+            }
+            LibraryAction::ConfirmDelete(path) => self.delete_clip(&output_dir, &path),
+        }
+    }
+
+    fn run_reveal(&mut self, output_dir: &Path, target: Option<&Path>) {
+        if let Err(err) = reveal_in_folder(output_dir, target) {
+            self.toast = Some(ToastNotice::error(err));
+        }
+    }
+
+    fn trim_clip(&mut self, output_dir: &Path, path: &Path, start_secs: f64, end_secs: f64) {
+        let source = match resolve_allowed_path(output_dir, path, RECORDING_EXTENSIONS) {
+            Ok(p) => p,
+            Err(err) => {
+                self.toast = Some(ToastNotice::error(err));
+                return;
+            }
+        };
+        let ext = source.extension().and_then(|s| s.to_str()).unwrap_or("mp4");
+        let stem = source
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("recording");
+        let stamp = Utc::now().format("%Y%m%d_%H%M%S");
+        let dest = output_dir.join(format!("{stem}_trim_{stamp}.{ext}"));
+        match trim_recording(&source, &dest, start_secs, end_secs) {
+            Ok(_) => {
+                self.recordings = list_recordings_in_dir(output_dir);
+                self.toast = Some(ToastNotice::success("Trimmed copy saved", Some(dest), true));
+            }
+            Err(err) => {
+                self.toast = Some(ToastNotice::error(err.to_string()));
+            }
+        }
+    }
+
+    fn delete_clip(&mut self, output_dir: &Path, path: &Path) {
+        self.library_state.delete_confirm = None;
+        let target = match resolve_allowed_path(output_dir, path, RECORDING_EXTENSIONS) {
+            Ok(p) => p,
+            Err(err) => {
+                self.toast = Some(ToastNotice::error(err));
+                return;
+            }
+        };
+        match std::fs::remove_file(target) {
+            Ok(()) => {
+                self.recordings = list_recordings_in_dir(output_dir);
+                self.toast = Some(ToastNotice::info("Recording deleted"));
+            }
+            Err(err) => {
+                self.toast = Some(ToastNotice::error(err.to_string()));
+            }
+        }
+    }
+
     fn render_main_content(&mut self, ui: &mut Ui, palette: &Palette) {
         if let Some(deadline) = self.countdown_ends_at {
             let rem = deadline
@@ -443,20 +539,8 @@ impl LumaqApp {
                 self.handle_capture_action(act, &ctx);
             }
             AppTab::Library => {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(96.0);
-                    let count = self.recordings.len();
-                    ui.label(
-                        RichText::new(format!("{count} recording(s) found"))
-                            .size(14.0)
-                            .color(palette.text_primary),
-                    );
-                    ui.label(
-                        RichText::new("Full clip inspector arrives next.")
-                            .size(12.0)
-                            .color(palette.text_muted),
-                    );
-                });
+                let act = render_library(ui, &self.recordings, &mut self.library_state, palette);
+                self.handle_library_action(act);
             }
         }
     }
@@ -542,7 +626,8 @@ impl App for LumaqApp {
             match render_toast(&ctx, &toast, &palette) {
                 ToastAction::None => {}
                 ToastAction::OpenFolder => {
-                    self.toast = Some(ToastNotice::info("Folder actions arrive next."));
+                    let output_dir = self.config.output.output_dir.clone();
+                    self.run_reveal(&output_dir, toast.file_path.as_deref());
                 }
                 ToastAction::ViewLibrary => {
                     self.tab = AppTab::Library;

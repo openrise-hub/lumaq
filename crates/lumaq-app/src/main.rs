@@ -2,7 +2,7 @@
 
 use eframe::{NativeOptions, Renderer};
 use egui::{IconData, ViewportBuilder};
-use lumaq_app::LumaqShell;
+use lumaq_app::LumaqApp;
 use std::sync::Arc;
 use tracing_subscriber::EnvFilter;
 
@@ -32,7 +32,7 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Lumaq",
         options,
-        Box::new(|_cc| Ok(Box::new(LumaqShell::default()))),
+        Box::new(|_cc| Ok(Box::new(LumaqApp::new()))),
     )
 }
 

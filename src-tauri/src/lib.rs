@@ -20,6 +20,14 @@ use window::{
     cancel_area_selection, complete_area_selection, open_area_selector, set_compact_mode,
 };
 
+fn log_app_warn(msg: &str) {
+    warn!("{msg}");
+}
+
+fn log_app_error(msg: &str) {
+    error!("{msg}");
+}
+
 pub fn run() {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
@@ -37,10 +45,12 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
             if let Err(err) = register_global_hotkeys(&handle, &initial_hotkeys) {
-                warn!("Initial global hotkey registration skipped: {err}");
+                log_app_warn(&format!(
+                    "Initial global hotkey registration skipped: {err}"
+                ));
             }
             if let Err(err) = setup_system_tray(&handle) {
-                warn!("System tray initialization skipped: {err}");
+                log_app_warn(&format!("System tray initialization skipped: {err}"));
             }
 
             spawn_event_bridge(&handle, &controller);
@@ -82,7 +92,7 @@ pub fn run() {
         ]);
 
     if let Err(err) = builder.run(tauri::generate_context!()) {
-        error!("Tauri runtime exited with error: {err}");
+        log_app_error(&format!("Tauri runtime exited with error: {err}"));
     }
 }
 

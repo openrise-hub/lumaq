@@ -462,8 +462,15 @@ pub fn trim_recording(
     Ok(std::fs::metadata(output_path)?.len())
 }
 
+fn log_encoder_info(msg: &str) {
+    info!("{msg}");
+}
+
 fn run_encoder_worker(ctx: &EncoderContext) -> EncoderResult<EncodingSummary> {
-    info!("Encoder worker started for {:?}", ctx.output_path);
+    log_encoder_info(&format!(
+        "Encoder worker started for {}",
+        ctx.output_path.display()
+    ));
 
     let summary = match ctx.config.output.format {
         VideoFormat::Gif => encode_gif(ctx)?,
@@ -473,7 +480,10 @@ fn run_encoder_worker(ctx: &EncoderContext) -> EncoderResult<EncodingSummary> {
     ctx.counters
         .bytes
         .store(summary.bytes_written, Ordering::Relaxed);
-    info!("Encoder worker finished for {:?}", ctx.output_path);
+    log_encoder_info(&format!(
+        "Encoder worker finished for {}",
+        ctx.output_path.display()
+    ));
     Ok(summary)
 }
 

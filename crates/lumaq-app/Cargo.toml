@@ -37,15 +37,16 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-rfd = "0.18"
 arboard = "3.7"
 open = "5.4"
 global-hotkey = "0.11"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
+rfd = { version = "0.18", default-features = false }
 tray-icon = { version = "0.28", default-features = false }
 
 [target.'cfg(target_os = "windows")'.build-dependencies]

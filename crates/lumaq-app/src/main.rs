@@ -6,7 +6,7 @@ use lumaq_app::LumaqApp;
 use std::sync::Arc;
 use tracing_subscriber::EnvFilter;
 
-const APP_ICON_PNG: &[u8] = include_bytes!("../../../src-tauri/icons/128x128.png");
+const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/icons/128x128.png");
 
 fn main() -> eframe::Result {
     tracing_subscriber::fmt()

@@ -6,12 +6,11 @@ members = [
     "crates/lumaq-encoder",
     "crates/lumaq-overlay",
     "crates/lumaq-app",
-    "src-tauri",
 ]
 resolver = "2"
 
 [workspace.package]
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 authors = ["OpenRise Hub <dev@openrise.org>"]
 license = "MIT"
@@ -70,7 +69,9 @@ debug = 0
 debug = 0
 
 [profile.release]
+opt-level = "z"
 debug = false
 strip = "symbols"
 lto = "thin"
 codegen-units = 1
+panic = "abort"

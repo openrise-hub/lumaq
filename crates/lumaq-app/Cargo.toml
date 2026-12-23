@@ -42,7 +42,7 @@ open = "5.4"
 global-hotkey = "0.11"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
 tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]

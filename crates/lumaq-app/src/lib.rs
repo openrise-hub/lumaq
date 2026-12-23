@@ -2,6 +2,7 @@
 
 pub mod state;
 pub mod theme;
+pub mod views;
 
 use crate::state::ThemeMode;
 use crate::theme::{apply_theme, paint_lumaq_logo, LogoStatus, Palette};

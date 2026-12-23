@@ -404,10 +404,7 @@ pub fn save_backdrop_jpeg(image: &RgbaImage, destination: &Path) -> CaptureResul
         .map_err(|err| CaptureError::CaptureFailed(err.to_string()))
 }
 
-pub fn capture_monitor_backdrop_jpeg(
-    monitor_index: usize,
-    destination: &Path,
-) -> CaptureResult<MonitorInfo> {
+pub fn capture_monitor_raw_rgba(monitor_index: usize) -> CaptureResult<(MonitorInfo, RgbaImage)> {
     let monitors = Monitor::all().map_err(|err| CaptureError::CaptureFailed(err.to_string()))?;
     let monitor = monitors
         .get(monitor_index)
@@ -418,9 +415,7 @@ pub fn capture_monitor_backdrop_jpeg(
     let image = monitor
         .capture_image()
         .map_err(|err| CaptureError::CaptureFailed(err.to_string()))?;
-    save_backdrop_jpeg(&image, destination)?;
-
-    Ok(MonitorInfo {
+    let info = MonitorInfo {
         id: monitor_index,
         name: monitor
             .name()
@@ -431,7 +426,17 @@ pub fn capture_monitor_backdrop_jpeg(
         height: image.height(),
         is_primary: monitor.is_primary().unwrap_or(false),
         scale_factor: monitor.scale_factor().unwrap_or(1.0),
-    })
+    };
+    Ok((info, image))
+}
+
+pub fn capture_monitor_backdrop_jpeg(
+    monitor_index: usize,
+    destination: &Path,
+) -> CaptureResult<MonitorInfo> {
+    let (info, image) = capture_monitor_raw_rgba(monitor_index)?;
+    save_backdrop_jpeg(&image, destination)?;
+    Ok(info)
 }
 
 #[cfg(test)]

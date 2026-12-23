@@ -3,6 +3,7 @@ use crate::state::{
     HOTKEYS_FILE_NAME, UI_PREFS_FILE_NAME,
 };
 use crate::theme::{apply_theme, LogoStatus, Palette};
+use crate::views::area_overlay::{AreaOverlaySession, OverlayOutcome};
 use crate::views::capture_bar::{render_capture_bar, CaptureBarAction, CaptureBarView};
 use crate::views::hud::{
     render_active_recording_bar, render_countdown, render_mini_bar, render_toast, HudAction,
@@ -50,6 +51,7 @@ pub struct LumaqApp {
     pub toast: Option<ToastNotice>,
     pub error_banner: Option<String>,
     audio_monitoring: bool,
+    area_overlay: Option<AreaOverlaySession>,
 }
 
 impl LumaqApp {
@@ -90,6 +92,7 @@ impl LumaqApp {
             toast: None,
             error_banner: None,
             audio_monitoring: false,
+            area_overlay: None,
         };
         app.ensure_audio_monitor();
         app
@@ -316,7 +319,42 @@ impl LumaqApp {
         }
     }
 
-    fn handle_capture_action(&mut self, action: CaptureBarAction) {
+    fn open_area_overlay(&mut self, ctx: &Context) {
+        self.stop_audio_monitor();
+        self.config.target.mode = CaptureMode::Area;
+        ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        self.area_overlay = Some(AreaOverlaySession::start(
+            ctx,
+            self.config.target.monitor_index,
+        ));
+    }
+
+    fn finish_area_overlay(&mut self, ctx: &Context, outcome: OverlayOutcome) {
+        self.area_overlay = None;
+        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(ViewportCommand::Focus);
+        match outcome {
+            OverlayOutcome::Open | OverlayOutcome::Cancelled => {
+                self.ensure_audio_monitor();
+            }
+            OverlayOutcome::UseArea(region) => {
+                self.config.target.mode = CaptureMode::Area;
+                self.config.target.region = Some(region);
+                self.save_and_apply_config();
+            }
+            OverlayOutcome::RecordArea(region) => {
+                self.config.target.mode = CaptureMode::Area;
+                self.config.target.region = Some(region);
+                self.save_and_apply_config();
+                if !self.mini_mode {
+                    self.toggle_mini_mode(ctx);
+                }
+                self.start_recording_now();
+            }
+        }
+    }
+
+    fn handle_capture_action(&mut self, action: CaptureBarAction, ctx: &Context) {
         match action {
             CaptureBarAction::None => {}
             CaptureBarAction::SetMode(mode) => {
@@ -333,10 +371,7 @@ impl LumaqApp {
                 self.save_and_apply_config();
             }
             CaptureBarAction::RefreshSources => self.refresh_sources(),
-            CaptureBarAction::OpenAreaOverlay => {
-                self.config.target.mode = CaptureMode::Area;
-                self.toast = Some(ToastNotice::info("On-screen area overlay arrives next."));
-            }
+            CaptureBarAction::OpenAreaOverlay => self.open_area_overlay(ctx),
             CaptureBarAction::ToggleMic => {
                 self.config.audio.mic_enabled = !self.config.audio.mic_enabled;
                 self.save_and_apply_config();
@@ -404,7 +439,8 @@ impl LumaqApp {
                     error_banner: self.error_banner.as_deref(),
                 };
                 let act = render_capture_bar(ui, &view, palette);
-                self.handle_capture_action(act);
+                let ctx = ui.ctx().clone();
+                self.handle_capture_action(act, &ctx);
             }
             AppTab::Library => {
                 ui.vertical_centered(|ui| {
@@ -433,11 +469,36 @@ impl Default for LumaqApp {
 }
 
 impl App for LumaqApp {
+    fn logic(&mut self, ctx: &Context, _frame: &mut Frame) {
+        if let Some(overlay) = self.area_overlay.as_mut() {
+            if let Some(err) = overlay.poll_capture(ctx) {
+                self.error_banner = Some(err.clone());
+                self.toast = Some(ToastNotice::error(err));
+                self.finish_area_overlay(ctx, OverlayOutcome::Cancelled);
+                return;
+            }
+            if matches!(overlay, AreaOverlaySession::Active(_)) {
+                ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
+            }
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
         let ctx = ui.ctx().clone();
         apply_theme(&ctx, self.ui_prefs.theme);
-        self.tick_timers(&ctx);
         let palette = Palette::for_mode(self.ui_prefs.theme);
+
+        if let Some(mut overlay) = self.area_overlay.take() {
+            let outcome = overlay.show(&ctx, &palette);
+            if outcome == OverlayOutcome::Open {
+                self.area_overlay = Some(overlay);
+            } else {
+                self.finish_area_overlay(&ctx, outcome);
+            }
+            return;
+        }
+
+        self.tick_timers(&ctx);
 
         if self.mini_mode {
             CentralPanel::no_frame()

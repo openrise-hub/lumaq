@@ -13,7 +13,7 @@ use tracing::warn;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-const TRAY_ICON_PNG: &[u8] = include_bytes!("../../../src-tauri/icons/64x64.png");
+const TRAY_ICON_PNG: &[u8] = include_bytes!("../../../assets/icons/64x64.png");
 const ACTION_CHANNEL_CAPACITY: usize = 32;
 const POLL_SLEEP: Duration = Duration::from_millis(25);
 

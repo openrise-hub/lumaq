@@ -16,22 +16,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: macOS ARM64
+          - label: macOS
             platform: macos-latest
-            rust_target: aarch64-apple-darwin
-            arch_slug: aarch64
-          - label: macOS x64
-            platform: macos-latest
-            rust_target: x86_64-apple-darwin
-            arch_slug: x64
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
           - label: Linux x64
             platform: ubuntu-24.04
-            rust_target: x86_64-unknown-linux-gnu
-            arch_slug: amd64
+            rust_targets: x86_64-unknown-linux-gnu
           - label: Windows x64
             platform: windows-latest
-            rust_target: x86_64-pc-windows-msvc
-            arch_slug: x64
+            rust_targets: x86_64-pc-windows-msvc
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -70,13 +63,21 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: stable
-          targets: ${{ matrix.rust_target }}
+          targets: ${{ matrix.rust_targets }}
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
 
       - name: Build native release binary
-        run: cargo build --release -p lumaq-app --target ${{ matrix.rust_target }}
+        if: runner.os != 'macOS'
+        run: cargo build --release -p lumaq-app --target ${{ matrix.rust_targets }}
+
+      - name: Build native release binaries (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cargo build --release -p lumaq-app --target aarch64-apple-darwin
+          cargo build --release -p lumaq-app --target x86_64-apple-darwin
 
       - name: Stage Windows installers
         if: runner.os == 'Windows'
@@ -85,7 +86,7 @@ jobs:
           $version = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $matches[1] } else { "0.2.0" }
           New-Item -ItemType Directory -Force -Path release-artifacts | Out-Null
           New-Item -ItemType Directory -Force -Path target/release | Out-Null
-          Copy-Item "target/${{ matrix.rust_target }}/release/lumaq.exe" "target/release/lumaq.exe" -Force
+          Copy-Item "target/${{ matrix.rust_targets }}/release/lumaq.exe" "target/release/lumaq.exe" -Force
           $nsisCmd = Get-Command makensis -ErrorAction SilentlyContinue
           $nsis = if ($nsisCmd) { $nsisCmd.Source } else { "C:\Program Files (x86)\NSIS\makensis.exe" }
           & $nsis "/DAPP_VERSION=$version" packaging/windows/installer.nsi
@@ -97,11 +98,16 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then VERSION="0.2.0"; fi
-          mkdir -p release-artifacts dist-mac/Lumaq.app/Contents/MacOS dist-mac/Lumaq.app/Contents/Resources
-          cp "target/${{ matrix.rust_target }}/release/lumaq" dist-mac/Lumaq.app/Contents/MacOS/lumaq
-          chmod +x dist-mac/Lumaq.app/Contents/MacOS/lumaq
-          cp assets/icons/icon.icns dist-mac/Lumaq.app/Contents/Resources/icon.icns
-          cat > dist-mac/Lumaq.app/Contents/Info.plist <<PLIST
+          mkdir -p release-artifacts
+          for entry in aarch64-apple-darwin:aarch64 x86_64-apple-darwin:x64; do
+            RUST_TARGET="${entry%%:*}"
+            ARCH_SLUG="${entry##*:}"
+            rm -rf dist-mac
+            mkdir -p dist-mac/Lumaq.app/Contents/MacOS dist-mac/Lumaq.app/Contents/Resources
+            cp "target/${RUST_TARGET}/release/lumaq" dist-mac/Lumaq.app/Contents/MacOS/lumaq
+            chmod +x dist-mac/Lumaq.app/Contents/MacOS/lumaq
+            cp assets/icons/icon.icns dist-mac/Lumaq.app/Contents/Resources/icon.icns
+            cat > dist-mac/Lumaq.app/Contents/Info.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -118,9 +124,10 @@ jobs:
           </dict>
           </plist>
           PLIST
-          tar -C dist-mac -czf "release-artifacts/Lumaq_${VERSION}_macos_${{ matrix.arch_slug }}.app.tar.gz" Lumaq.app
-          ln -s /Applications dist-mac/Applications
-          hdiutil create -volname "Lumaq" -srcfolder dist-mac -ov -format UDZO "release-artifacts/Lumaq_${VERSION}_macos_${{ matrix.arch_slug }}.dmg"
+            tar -C dist-mac -czf "release-artifacts/Lumaq_${VERSION}_macos_${ARCH_SLUG}.app.tar.gz" Lumaq.app
+            ln -s /Applications dist-mac/Applications
+            hdiutil create -volname "Lumaq" -srcfolder dist-mac -ov -format UDZO "release-artifacts/Lumaq_${VERSION}_macos_${ARCH_SLUG}.dmg"
+          done
 
       - name: Stage Linux installers
         if: runner.os == 'Linux'
@@ -129,14 +136,14 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then VERSION="0.2.0"; fi
           mkdir -p release-artifacts dist-linux/lumaq
-          cp "target/${{ matrix.rust_target }}/release/lumaq" dist-linux/lumaq/lumaq
+          cp "target/${{ matrix.rust_targets }}/release/lumaq" dist-linux/lumaq/lumaq
           chmod +x dist-linux/lumaq/lumaq
           cp assets/icons/128x128.png dist-linux/lumaq/lumaq.png
           tar -C dist-linux -czf "release-artifacts/Lumaq_${VERSION}_linux_x64.tar.gz" lumaq
 
           DEB_ROOT="dist-deb/lumaq_${VERSION}_amd64"
           mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/usr/bin" "$DEB_ROOT/usr/share/applications" "$DEB_ROOT/usr/share/icons/hicolor/128x128/apps"
-          cp "target/${{ matrix.rust_target }}/release/lumaq" "$DEB_ROOT/usr/bin/lumaq"
+          cp "target/${{ matrix.rust_targets }}/release/lumaq" "$DEB_ROOT/usr/bin/lumaq"
           chmod 755 "$DEB_ROOT/usr/bin/lumaq"
           cp assets/icons/128x128.png "$DEB_ROOT/usr/share/icons/hicolor/128x128/apps/lumaq.png"
           cat > "$DEB_ROOT/usr/share/applications/lumaq.desktop" <<DESKTOP
